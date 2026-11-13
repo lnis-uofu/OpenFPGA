@@ -40,6 +40,12 @@ void release_vpr_run(bool announce) {
     cluster_ctx.atoms_lookup.clear();
     cluster_ctx.post_routing_clb_pin_nets.clear();
     cluster_ctx.pre_routing_net_pin_mapping.clear();
+    /* The floorplan is read when VPR starts, and only if there is a file: the
+     * one of the previous run would stay for the next one */
+    FloorplanningContext& floorplanning = g_vpr_ctx.mutable_floorplanning();
+    floorplanning.constraints = UserPlaceConstraints();
+    floorplanning.relative_macros = UserRelativeMacros();
+    floorplanning.cluster_constraints.clear();
     /* A grid made from a routing resource graph that was read (--read_rr_graph)
      * is marked as fixed by it, and VPR then gives it back for every device
      * that it makes: the next run, of another architecture or layout, would
