@@ -6,7 +6,7 @@
  *
  * A plugin is a static library with one function
  *   void openfpga::register_plugin_<name>(openfpga::PluginApi& api);
- * which adds commands to the shell, overrides or removes some of the
+ * which adds commands to the shell, overrides, removes or hides some of the
  * shell's own, and hooks commands, through api.shell(). Everything it does
  * is recorded under its name. CMake writes the list of the plugins of the
  * build (openfpga_plugin_list.cpp), in the order of OPENFPGA_PLUGINS.
@@ -67,7 +67,7 @@ std::vector<PluginInfo> openfpga_plugins();
  * exception) throws ShellRegistrationError with its name */
 void register_openfpga_plugins(Shell<OpenfpgaContext>& shell);
 
-/* One line per plugin, with what it added, overrode, removed and hooked;
+/* One line per plugin, with what it added, overrode, removed, hid and hooked;
  * empty when the build has no plugin */
 std::string plugins_summary(const Shell<OpenfpgaContext>& shell);
 

@@ -29,7 +29,7 @@ What a build has
 report_plugins
 ^^^^^^^^^^^^^^
 
-  Answer with the plugins of the build, in the order they registered: kind ``plugins``, not read from a stage (schema ``openfpga_flow/schemas/plugins.schema.json``). For each plugin: ``name``, ``version``, ``commands`` (added), ``overrides`` (commands of others it replaced), ``removes`` (commands it took away), ``hooks`` (``command`` and ``when``: ``before`` or ``after``) and ``every_command`` (a hook after every command). In Python: ``Session.plugins()``.
+  Answer with the plugins of the build, in the order they registered: kind ``plugins``, not read from a stage (schema ``openfpga_flow/schemas/plugins.schema.json``). For each plugin: ``name``, ``version``, ``commands`` (added), ``overrides`` (commands of others it replaced), ``removes`` (commands it took away), ``hides`` (commands it hid from the users), ``hooks`` (``command`` and ``when``: ``before`` or ``after``) and ``every_command`` (a hook after every command). In Python: ``Session.plugins()``.
 
 A checkpoint and a journal of a :ref:`Python Session <openfpga_python_session>` record the plugins of the build that made them. A build with other plugins refuses to restore the checkpoint, or to replay the journal, as their commands may not do the same.
 
@@ -67,6 +67,7 @@ The plugins register after the commands of the shell and before the basic ones (
 - ``add_command()`` and the functions that set a command up, for its own commands. A name that is defined already stops the start.
 - ``override_command(name)`` replaces how a command of the shell or of another plugin runs: the plugin then sets its execute function. The command keeps its name, options and dependencies; ``extend_command_options()`` may add options, not change those it has. A command is overridden by one plugin at most.
 - ``deregister_command(name)`` takes a command away. It is refused for the basic commands and ``report_plugins``, and for a command that another one depends on.
+- ``hide_command(name, reason)`` hides a command from the users, for a plugin that offers another way to do it: ``help`` lists it at its end under ``Hidden by plugins:`` with the reason, and the interactive and script modes and ``Session.tcl()`` refuse it with the reason. The commands that run it (``execute_command()``) and ``Session.command()`` still do, and it still counts for the dependencies of other commands. It is refused for the basic commands and ``report_plugins``, and for a command that another plugin hid. ``Session.hidden_commands()`` gives the hidden commands and their reasons.
 - ``on_before(name, hook)`` runs before a command, once its options are read, and may refuse it by returning the reason; ``on_after(name, hook)`` runs after it with its status, also when it failed; ``on_after_any(hook)`` runs after every command.
 - ``context.extension<T>()`` is a place in the data of the shell for the data of the plugin: one object of each type ``T``, made on first use.
 

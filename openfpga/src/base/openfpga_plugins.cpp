@@ -25,6 +25,7 @@ struct PluginChanges {
   std::vector<std::string> commands;  /* added, and not removed since */
   std::vector<std::string> overrides; /* commands of others it overrode */
   std::vector<std::string> removes;   /* commands it removed */
+  std::vector<std::string> hides;     /* commands it hid from the users */
   /* hooks on a command: the command, and "before" or "after" */
   std::vector<std::pair<std::string, std::string>> hooks;
   bool every_command = false; /* a hook after every command */
@@ -43,6 +44,9 @@ PluginChanges changes_of(const Shell<OpenfpgaContext>& shell,
     }
     if (plugin == shell.command_remover(id)) {
       changes.removes.push_back(name);
+    }
+    if (plugin == shell.command_hider(id) && !shell.command_removed(id)) {
+      changes.hides.push_back(name);
     }
     for (const std::string& owner : shell.command_before_hook_owners(id)) {
       if (plugin == owner) {
@@ -92,6 +96,7 @@ std::string plugins_json(const Shell<OpenfpgaContext>& shell) {
     write_names(json, "commands", changes.commands);
     write_names(json, "overrides", changes.overrides);
     write_names(json, "removes", changes.removes);
+    write_names(json, "hides", changes.hides);
     json.key("hooks").begin_array();
     for (const auto& hook : changes.hooks) {
       json.begin_object();
@@ -172,6 +177,9 @@ std::string plugins_summary(const Shell<OpenfpgaContext>& shell) {
     if (!changes.removes.empty()) {
       parts.push_back("removes " + joined(changes.removes));
     }
+    if (!changes.hides.empty()) {
+      parts.push_back("hides " + joined(changes.hides));
+    }
     std::vector<std::string> hooked;
     for (const auto& hook : changes.hooks) {
       hooked.push_back(hook.second + " " + hook.first);
@@ -196,7 +204,7 @@ void add_plugin_commands(Shell<OpenfpgaContext>& shell) {
   ShellCommandId id = shell.add_command(
     cmd,
     "Report the plugins of the build and what each one added, overrode, "
-    "removed and hooked, as JSON");
+    "removed, hid and hooked, as JSON");
   shell.set_command_class(id, cmd_class);
   shell.set_command_execute_function(id, report_plugins_command);
   shell.protect_command(id);

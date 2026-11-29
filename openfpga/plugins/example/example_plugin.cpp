@@ -3,6 +3,8 @@
  * - adds the command example_report, which says what the plugin saw;
  * - overrides write_fabric_spice, which then writes nothing;
  * - removes write_sdc_disable_timing_configure_ports;
+ * - hides write_fabric_key from the users (help and the interactive and
+ *   script modes), with what to use instead;
  * - hooks read_vpr_arch (after: the file it read), read_circuit (before:
  *   it refuses a file whose name has 'refused_by_example') and every
  *   command (after: it counts them);
@@ -71,6 +73,8 @@ void register_plugin_example(PluginApi& api) {
     });
 
   shell.deregister_command("write_sdc_disable_timing_configure_ports");
+  shell.hide_command("write_fabric_key",
+                     "the fabric key comes with the device of this build");
 
   shell.on_after("read_vpr_arch",
                  [](OpenfpgaContext& openfpga_ctx, const Command& cmd,

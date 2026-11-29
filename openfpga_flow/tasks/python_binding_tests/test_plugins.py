@@ -105,6 +105,7 @@ def test_the_example_plugin_is_reported(openfpga_module, example):
     assert plugin.commands == ["example_report"]
     assert plugin.overrides == ["write_fabric_spice"]
     assert plugin.removes == ["write_sdc_disable_timing_configure_ports"]
+    assert plugin.hides == ["write_fabric_key"]
     assert openfpga_module.PluginHook("read_vpr_arch", "after") in plugin.hooks
     assert openfpga_module.PluginHook("read_circuit", "before") in plugin.hooks
     assert plugin.every_command
@@ -122,3 +123,17 @@ def test_a_hook_refuses_and_a_removed_command_fails(openfpga_module, example):
         example.command("read_circuit", file="refused_by_example.blif")
     with pytest.raises(openfpga_module.OpenfpgaError, match="removed by plugin 'example'"):
         example.command("write_sdc_disable_timing_configure_ports", file="x.sdc")
+
+
+def test_a_hidden_command_is_not_the_users(openfpga_module, example):
+    assert "write_fabric_key" not in example.shell_commands()
+    assert example.hidden_commands()["write_fabric_key"] == (
+        "the fabric key comes with the device of this build"
+    )
+    with pytest.raises(openfpga_module.TclError, match="write_fabric_key is not available: the"):
+        example.tcl("write_fabric_key --file key.xml")
+    with pytest.raises(openfpga_module.TclError, match="write_fabric_key is not available"):
+        example.tcl("write_fabric_key --file key.xml", safe=True)
+    # command() runs it, as the commands of the shell do: here it needs the fabric first
+    with pytest.raises(openfpga_module.OpenfpgaError, match="build_fabric"):
+        example.command("write_fabric_key", file="key.xml")

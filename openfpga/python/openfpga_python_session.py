@@ -248,14 +248,15 @@ class PluginHook:
 @dataclasses.dataclass(frozen=True)
 class Plugin:
     """A plugin of the shell that the build has (see report_plugins): the commands it
-    added, the commands of others it overrode or removed, its hooks on commands, and
-    every_command when it has a hook after every command"""
+    added, the commands of others it overrode, removed or hid from the users, its hooks on
+    commands, and every_command when it has a hook after every command"""
 
     name: str
     version: str
     commands: List[str]
     overrides: List[str]
     removes: List[str]
+    hides: List[str]
     hooks: List[PluginHook]
     every_command: bool
 
@@ -263,6 +264,11 @@ class Plugin:
 @dataclasses.dataclass(frozen=True)
 class _PluginList:
     plugins: List[Plugin]
+
+
+# The sections at the end of the help: the commands that plugins removed or hid
+_HELP_HIDDEN = "Hidden by plugins:"
+_HELP_ENDS = ("Removed by plugins:", _HELP_HIDDEN)
 
 
 def _plugin_label(plugins):
@@ -759,15 +765,30 @@ class Session:
 
     def shell_commands(self):
         """The names of the commands of the shell, in the order of its help. The help says
-        where a command of a plugin comes from after its name, and lists the commands that
-        plugins removed at its end, which are not commands any more"""
+        where a command of a plugin comes from after its name, and lists at its end the
+        commands that plugins removed or hid, which are not the users' commands"""
         names = []
         for line in self.shell.run("help").log.splitlines():
-            if line.startswith("Removed by plugins:"):
+            if line.startswith(_HELP_ENDS):
                 break
             if line.startswith("\t") and line.strip():
                 names.append(line.split()[0])
         return names
+
+    def hidden_commands(self):
+        """The commands that plugins hid from the users, as {name: why}: the interactive
+        and script modes, help and tcl() do not run them. command() still does, as the
+        commands of the shell that run them do"""
+        hidden = {}
+        section = False
+        for line in self.shell.run("help").log.splitlines():
+            if line.startswith(_HELP_ENDS):
+                section = line.startswith(_HELP_HIDDEN)
+                continue
+            if section and line.startswith("\t") and line.strip():
+                name, _, rest = line.strip().partition(" ")
+                hidden[name] = rest.partition(": ")[2]
+        return hidden
 
     def plugins(self):
         """The plugins of the shell that the build has, in the order they registered: a
