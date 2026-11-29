@@ -242,7 +242,7 @@ An answer of another kind, or of a version of its schema that the module does no
 Plugins and subclasses
 ~~~~~~~~~~~~~~~~~~~~~~
 
-``session.plugins()`` lists the plugins of the build (``Plugin``: ``name``, ``version``, ``commands``, ``overrides``, ``removes``, ``hooks``, ``every_command``), see :ref:`openfpga_shell_plugins`. The journals and the checkpoints record them, and a build with other plugins does not replay or restore them. ``AppOption.owner`` says whose an option is: ``vpr``, ``openfpga`` or a plugin.
+``session.plugins()`` lists the plugins of the build (``Plugin``: ``name``, ``version``, ``commands``, ``overrides``, ``removes``, ``hides``, ``hooks``, ``every_command``), see :ref:`openfpga_shell_plugins`. ``session.hidden_commands()`` gives the commands that plugins hid from the users and why, as a dict; ``session.tcl()`` refuses them. The journals and the checkpoints record them, and a build with other plugins does not replay or restore them. ``AppOption.owner`` says whose an option is: ``vpr``, ``openfpga`` or a plugin.
 
 ``session.set_attachment(key, value)`` keeps a value (anything JSON writes) with the architectures of the session, under a key that starts with the name of a plugin and a dot; ``None`` drops it, and ``session.attachments()`` (or ``state().attachments``) gives them back. Reading an architecture drops them all. A checkpoint keeps them, and ``restore()`` sets those that the restored session does not have already.
 

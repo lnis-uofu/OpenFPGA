@@ -1,7 +1,7 @@
 /********************************************************************
  * Test of the plugins of the shell with the example plugin built in
- * (OPENFPGA_PLUGINS=example): what it added, overrode, removed and hooked is
- * there, and is said by report_plugins, version and help
+ * (OPENFPGA_PLUGINS=example): what it added, overrode, removed, hid and hooked
+ *is there, and is said by report_plugins, version and help
  *******************************************************************/
 #include <cstdio>
 #include <string>
@@ -34,6 +34,7 @@ int main() {
   CHECK(has(plugins.data, "\"overrides\":[\"write_fabric_spice\"]"));
   CHECK(has(plugins.data,
             "\"removes\":[\"write_sdc_disable_timing_configure_ports\"]"));
+  CHECK(has(plugins.data, "\"hides\":[\"write_fabric_key\"]"));
   CHECK(
     has(plugins.data, "{\"command\":\"read_vpr_arch\",\"when\":\"after\"}"));
   CHECK(
@@ -48,6 +49,11 @@ int main() {
   CHECK(has(help, "write_fabric_spice (overridden by plugin example)"));
   CHECK(has(help, "Removed by plugins:"));
   CHECK(has(help, "write_sdc_disable_timing_configure_ports (plugin example)"));
+  CHECK(has(help, "Hidden by plugins:"));
+  CHECK(has(help,
+            "write_fabric_key (plugin example): the fabric key comes with the "
+            "device of this build"));
+  CHECK(!has(help, "\twrite_fabric_key\n"));
 
   /* The removed command fails and says why */
   const CommandResult removed =
