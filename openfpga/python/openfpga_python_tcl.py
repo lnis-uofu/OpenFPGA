@@ -190,7 +190,13 @@ class _TclHost:
         self._sandbox = None
         self._fixed_width = False  # of the script that runs: see Session.fixed_width_refusal
         self._flat_routing = True
-        self.commands = [name for name in session.shell_commands() if name not in _TCL_LEFT_OUT]
+        # The commands that plugins hid are there too, to say why they are refused
+        self.hidden = session.hidden_commands()
+        self.commands = [
+            name
+            for name in session.shell_commands() + sorted(self.hidden)
+            if name not in _TCL_LEFT_OUT
+        ]
         self._tcl.eval("namespace eval ::openfpga {}")
         self._tcl.createcommand("::openfpga::_run", self._run)
         self._tcl.createcommand("::openfpga::_write", self._write)
@@ -241,7 +247,9 @@ class _TclHost:
         of Tcl that Python makes is not one that Tcl can catch"""
         try:
             args, options = _split_words(words)
-            refusal = _safe_refusal(name, args, options) if safe == "1" else None
+            refusal = _hidden_refusal(name, self.hidden.get(name))
+            if refusal is None and safe == "1":
+                refusal = _safe_refusal(name, args, options)
             if refusal is None and self._fixed_width:
                 refusal = self._session.fixed_width_refusal(name, self._flat_routing)
             if refusal:
@@ -341,6 +349,14 @@ def _keep(parts, size, text):
 
 def _with_newline(text):
     return text + "\n" if text and not text.endswith("\n") else text or ""
+
+
+def _hidden_refusal(name, why):
+    """Why a command that a plugin hid is not run, or None for a command that is not
+    hidden (why is None)"""
+    if why is None:
+        return None
+    return "%s is not available%s" % (name, ": " + why if why else "")
 
 
 def _safe_refusal(name, args, options):

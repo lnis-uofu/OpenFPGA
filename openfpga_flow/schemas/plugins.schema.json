@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "plugins",
-  "description": "The plugins of the shell that the build has, in the order they registered, and what each one added, overrode, removed and hooked, answer of 'report_plugins'. Version 1.",
+  "description": "The plugins of the shell that the build has, in the order they registered, and what each one added, overrode, removed, hid and hooked, answer of 'report_plugins'. Version 1.",
   "type": "object",
   "required": [
     "schema_version",
@@ -37,6 +37,7 @@
               "commands",
               "overrides",
               "removes",
+              "hides",
               "hooks",
               "every_command"
             ],
@@ -65,6 +66,13 @@
               },
               "removes": {
                 "description": "The commands it removed",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "hides": {
+                "description": "The commands it hid from the users: help and the interactive and script modes do not have them, the commands that run them still do",
                 "type": "array",
                 "items": {
                   "type": "string"

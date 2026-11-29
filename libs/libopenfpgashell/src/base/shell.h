@@ -137,6 +137,9 @@ class Shell {
   /* The plugin that removed a command, or empty when it is there */
   std::string command_remover(const ShellCommandId& cmd_id) const;
   bool command_removed(const ShellCommandId& cmd_id) const;
+  /* The plugin that hid a command (hide_command), or empty, and its reason */
+  std::string command_hider(const ShellCommandId& cmd_id) const;
+  std::string command_hide_reason(const ShellCommandId& cmd_id) const;
   /* The registrars of the hooks of a command, before and after it */
   std::vector<std::string> command_before_hook_owners(
     const ShellCommandId& cmd_id) const;
@@ -171,6 +174,13 @@ class Shell {
    * defined, is protected, or when a command that stays depends on it or
    * has it as an alternative */
   void deregister_command(const std::string& name);
+  /* Hide a command from the users for the registrar (a plugin): the
+   * interactive and script modes, and help, do not have it any more, but
+   * the commands that run it (execute_command, which allows hidden commands
+   * by default) still do, and it still counts for the dependencies. The
+   * reason says what to use instead. Throws when the command is not
+   * defined, is removed, is protected, or is hidden by another plugin */
+  void hide_command(const std::string& name, const std::string& reason);
   /* Hooks of the registrar around a command, run in the order they are
    * added; on_after_any is run after every command */
   void on_before(const std::string& name, const before_hook_type& hook);
@@ -381,6 +391,9 @@ class Shell {
   vtr::vector<ShellCommandId, std::string> command_owners_;
   vtr::vector<ShellCommandId, std::string> command_overriders_;
   vtr::vector<ShellCommandId, std::string> command_removers_;
+  /* The plugin that hid a command, and why (hide_command) */
+  vtr::vector<ShellCommandId, std::string> command_hiders_;
+  vtr::vector<ShellCommandId, std::string> command_hide_reasons_;
   vtr::vector<ShellCommandId, bool> command_protected_;
 
   /* Hooks, with the registrar of each */

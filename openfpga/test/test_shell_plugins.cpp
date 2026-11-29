@@ -1,7 +1,8 @@
 /********************************************************************
  * Unit test of what the shell offers to plugins: the registrar of each
  * command, a name defined twice, overriding a command, adding options to it,
- * removing a command, and the hooks before and after a command
+ * removing a command, hiding a command from the users, and the hooks before
+ * and after a command
  *******************************************************************/
 #include <cstdio>
 #include <functional>
@@ -232,6 +233,48 @@ static void test_deregister() {
             "removed by plugin 'lean'"));
 }
 
+static void test_hide() {
+  TestShell shell;
+  shell.set_name("Test");
+  ShellCommandId read = add(shell, "read");
+  ShellCommandId route = add(shell, "route");
+  ShellCommandId help = add(shell, "help");
+  shell.set_command_dependency(route, {read});
+  shell.protect_command(help);
+
+  CHECK(has(refusal([&] { shell.hide_command("read", "use load"); }),
+            "Only a plugin"));
+  shell.set_registrar("lean");
+  CHECK(
+    has(refusal([&] { shell.hide_command("help", ""); }), "the shell needs"));
+  CHECK(has(refusal([&] { shell.hide_command("nothing", ""); }), "nothing"));
+  /* A command that another depends on may be hidden: it still runs for it */
+  shell.hide_command("read", "use load");
+  CHECK("lean" == shell.command_hider(read));
+  CHECK("use load" == shell.command_hide_reason(read));
+  CHECK(!shell.command_removed(read));
+  CHECK(shell.command_hider(route).empty());
+  /* The same plugin may hide it again (a second shell registers again), not
+   * another one */
+  shell.hide_command("read", "use load");
+  shell.set_registrar("other");
+  CHECK(has(refusal([&] { shell.hide_command("read", ""); }),
+            "hidden by plugin 'lean'"));
+
+  /* The users do not run it; a command of the shell (or a caller that allows
+   * hidden commands) does, and it counts for the dependencies */
+  Context context;
+  CHECK(openfpga::CMD_EXEC_FATAL_ERROR ==
+        shell.execute_command("read", context, false));
+  CHECK(openfpga::CMD_EXEC_FATAL_ERROR ==
+        shell.execute_command("route", context, false));
+  CHECK(context.log.empty());
+  CHECK(openfpga::CMD_EXEC_SUCCESS == shell.execute_command("read", context));
+  CHECK(openfpga::CMD_EXEC_SUCCESS ==
+        shell.execute_command("route", context, false));
+  CHECK((std::vector<std::string>{"read", "route"}) == context.log);
+}
+
 static void test_hooks() {
   TestShell shell;
   shell.set_name("Test");
@@ -349,6 +392,7 @@ int main() {
   test_override();
   test_options_are_only_added();
   test_deregister();
+  test_hide();
   test_hooks();
   if (0 == num_failures) {
     std::printf("test_shell_plugins: all checks passed\n");

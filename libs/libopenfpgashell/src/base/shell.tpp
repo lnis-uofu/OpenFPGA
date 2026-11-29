@@ -145,6 +145,18 @@ bool Shell<T>::command_removed(const ShellCommandId& cmd_id) const {
 }
 
 template <class T>
+std::string Shell<T>::command_hider(const ShellCommandId& cmd_id) const {
+  VTR_ASSERT(true == valid_command_id(cmd_id));
+  return command_hiders_[cmd_id];
+}
+
+template <class T>
+std::string Shell<T>::command_hide_reason(const ShellCommandId& cmd_id) const {
+  VTR_ASSERT(true == valid_command_id(cmd_id));
+  return command_hide_reasons_[cmd_id];
+}
+
+template <class T>
 std::vector<std::string> Shell<T>::command_before_hook_owners(
   const ShellCommandId& cmd_id) const {
   VTR_ASSERT(true == valid_command_id(cmd_id));
@@ -258,6 +270,8 @@ ShellCommandId Shell<T>::add_command(const Command& cmd, const char* descr,
   command_owners_.push_back(registrar_);
   command_overriders_.emplace_back();
   command_removers_.emplace_back();
+  command_hiders_.emplace_back();
+  command_hide_reasons_.emplace_back();
   command_protected_.push_back(false);
   command_before_hooks_.emplace_back();
   command_after_hooks_.emplace_back();
@@ -396,6 +410,33 @@ void Shell<T>::deregister_command(const std::string& name) {
     }
   }
   command_removers_[cmd_id] = registrar_;
+  commands4autocomplete_.erase(std::remove(commands4autocomplete_.begin(),
+                                           commands4autocomplete_.end(), name),
+                               commands4autocomplete_.end());
+}
+
+template <class T>
+void Shell<T>::hide_command(const std::string& name,
+                            const std::string& reason) {
+  const ShellCommandId cmd_id = registered_command(name, "hide");
+  if (registrar_.empty()) {
+    throw ShellRegistrationError("Only a plugin hides a command ('" + name +
+                                 "')");
+  }
+  if (command_protected_[cmd_id]) {
+    throw ShellRegistrationError(registrar_label(registrar_) +
+                                 " cannot hide the command '" + name +
+                                 "', which the shell needs");
+  }
+  if (!command_hiders_[cmd_id].empty() &&
+      registrar_ != command_hiders_[cmd_id]) {
+    throw ShellRegistrationError(
+      registrar_label(registrar_) + " cannot hide the command '" + name +
+      "', which is hidden by " + registrar_label(command_hiders_[cmd_id]));
+  }
+  command_hidden_[cmd_id] = true;
+  command_hiders_[cmd_id] = registrar_;
+  command_hide_reasons_[cmd_id] = reason;
   commands4autocomplete_.erase(std::remove(commands4autocomplete_.begin(),
                                            commands4autocomplete_.end(), name),
                                commands4autocomplete_.end());
@@ -814,6 +855,25 @@ void Shell<T>::print_commands(const bool& show_hidden) const {
     VTR_LOG("\n");
   }
 
+  /* The commands that plugins hid from the users, and what to use instead */
+  bool hidden_title = false;
+  for (const ShellCommandId& cmd : commands()) {
+    if (show_hidden || command_hiders_[cmd].empty() || command_removed(cmd)) {
+      continue;
+    }
+    if (!hidden_title) {
+      VTR_LOG("Hidden by plugins:\n");
+      hidden_title = true;
+    }
+    VTR_LOG("\t%s (plugin %s)%s%s\n", commands_[cmd].name().c_str(),
+            command_hiders_[cmd].c_str(),
+            command_hide_reasons_[cmd].empty() ? "" : ": ",
+            command_hide_reasons_[cmd].c_str());
+  }
+  if (hidden_title) {
+    VTR_LOG("\n");
+  }
+
   /* Put a new line in the end as a splitter */
   VTR_LOG("\n");
 }
@@ -917,6 +977,13 @@ int Shell<T>::execute_command(const char* cmd_line, T& common_context,
   }
   /* Do not allow hidden commands if specified */
   if (!allow_hidden_command) {
+    if (!command_hiders_[cmd_id].empty() && !command_removed(cmd_id)) {
+      VTR_LOG_ERROR("The command '%s' is hidden by plugin '%s'%s%s\n",
+                    tokens[0].c_str(), command_hiders_[cmd_id].c_str(),
+                    command_hide_reasons_[cmd_id].empty() ? "" : ": ",
+                    command_hide_reasons_[cmd_id].c_str());
+      return CMD_EXEC_FATAL_ERROR;
+    }
     if (command_hidden_[cmd_id]) {
       VTR_LOG("Try to call a command '%s' which is not defined!\n",
               tokens[0].c_str());
