@@ -14,6 +14,8 @@
 
    tcl_api
 
+   repacker
+
 
 .. toctree::
    :maxdepth: 2
