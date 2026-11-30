@@ -60,7 +60,6 @@ retry pacman -S --noconfirm --needed \
     mingw-w64-ucrt-x86_64-make \
     perl \
     mingw-w64-ucrt-x86_64-pkg-config \
-    mingw-w64-ucrt-x86_64-python3 \
     mingw-w64-ucrt-x86_64-python \
     mingw-w64-ucrt-x86_64-python-pip \
     mingw-w64-ucrt-x86_64-python-setuptools \
@@ -87,9 +86,9 @@ retry pacman -S --noconfirm --needed \
     mingw-w64-ucrt-x86_64-capnproto \
     mingw-w64-ucrt-x86_64-wineditline \
     mingw-w64-ucrt-x86_64-gtest \
-    mingw-w64-ucrt-x86_64-openssl
+    mingw-w64-ucrt-x86_64-openssl || exit 1
 
 # This is for openfpga regression tests
 retry pacman -S --noconfirm --needed \
     mingw-w64-ucrt-x86_64-gtkwave \
-    mingw-w64-ucrt-x86_64-iverilog
+    mingw-w64-ucrt-x86_64-iverilog || exit 1
