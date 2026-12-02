@@ -95,8 +95,6 @@ void add_grid_module_net_connect_pb_graph_pin(
       continue;
     }
     /* Reach here, it means this pin is on this side */
-    /* Create a net to connect the grid pin to child module pin */
-    ModuleNetId net = module_manager.create_module_net(grid_module);
     /* Find the port in grid_module */
     BasicPort pin_info = vpr_device_annotation.physical_tile_pin_port_info(
       grid_type_descriptor, grid_pin_index);
@@ -136,7 +134,8 @@ void add_grid_module_net_connect_pb_graph_pin(
      * while net_sink is grid pin
      */
     switch (pin2pin_interc_type) {
-      case INPUT2INPUT_INTERC:
+      case INPUT2INPUT_INTERC: {
+        ModuleNetId net = module_manager.create_module_net(grid_module);
         module_manager.add_module_net_source(grid_module, net, grid_module, 0,
                                              grid_module_port_id,
                                              grid_module_pin_id);
@@ -144,14 +143,26 @@ void add_grid_module_net_connect_pb_graph_pin(
                                            child_instance, child_module_port_id,
                                            child_module_pin_id);
         break;
-      case OUTPUT2OUTPUT_INTERC:
-        module_manager.add_module_net_source(
-          grid_module, net, child_module, child_instance, child_module_port_id,
+      }
+      case OUTPUT2OUTPUT_INTERC: {
+        /* An output pin may be on several sides of the grid. All the grid
+         * ports of the pin must share a single net driven by the child pin.
+         * A separate net per side would leave all but one grid port undriven.
+         */
+        ModuleNetId net = module_manager.module_instance_port_net(
+          grid_module, child_module, child_instance, child_module_port_id,
           child_module_pin_id);
+        if (!module_manager.valid_module_net_id(grid_module, net)) {
+          net = module_manager.create_module_net(grid_module);
+          module_manager.add_module_net_source(
+            grid_module, net, child_module, child_instance,
+            child_module_port_id, child_module_pin_id);
+        }
         module_manager.add_module_net_sink(grid_module, net, grid_module, 0,
                                            grid_module_port_id,
                                            grid_module_pin_id);
         break;
+      }
       default:
         VTR_LOGF_ERROR(__FILE__, __LINE__,
                        "Invalid pin-to-pin interconnection type!\n");
