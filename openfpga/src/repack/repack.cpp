@@ -3,6 +3,7 @@
  ***************************************************************************************/
 #include <map>
 #include <set>
+#include <span>
 #include <string>
 
 /* Headers from vtrutil library */
@@ -122,7 +123,7 @@ static void rec_find_routed_sink_pb_graph_pins(
   const t_pb* pb, const t_pb_graph_pin* source_pb_pin,
   const AtomNetId& atom_net_id, const VprDeviceAnnotation& device_annotation,
   const std::map<const t_pb_graph_pin*, AtomNetId>& pb_pin_mapped_nets,
-  t_pb_graph_pin** pb_graph_pin_lookup_from_index,
+  std::span<t_pb_graph_pin* const> pb_graph_pin_lookup_from_index,
   std::vector<t_pb_graph_pin*>& sink_pb_pins) {
   /* Bypass unused pins */
   if (0 == pb->pb_route.count(source_pb_pin->pin_count_in_cluster)) {
@@ -228,7 +229,7 @@ static std::vector<t_pb_graph_pin*> find_routed_pb_graph_pins_atom_net(
   const t_pb_graph_pin* packing_source_pb_pin, const AtomNetId& atom_net_id,
   const VprDeviceAnnotation& device_annotation,
   const std::map<const t_pb_graph_pin*, AtomNetId>& pb_pin_mapped_nets,
-  t_pb_graph_pin** pb_graph_pin_lookup_from_index) {
+  std::span<t_pb_graph_pin* const> pb_graph_pin_lookup_from_index) {
   std::vector<t_pb_graph_pin*> sink_pb_pins;
 
   /* Try to directly search for sink pb_pins from the source_pb_pin,
@@ -536,9 +537,9 @@ static void add_lb_router_nets(
   t_pb* pb = clustering_ctx.clb_nlist.block_pb(block_id);
   VTR_ASSERT(true == pb->pb_graph_node->is_root());
 
-  /* Build the fast look-up between pb_pin_id and pb_graph_pin pointer */
-  t_pb_graph_pin** pb_graph_pin_lookup_from_index =
-    alloc_and_load_pb_graph_pin_lookup_from_index(lb_type);
+  /* Fast look-up between pb_pin_id and pb_graph_pin pointer */
+  std::span<t_pb_graph_pin* const> pb_graph_pin_lookup_from_index =
+    lb_type->pb_graph_pins();
 
   /* Build a fast look-up between pb_graph_pin and atom net id which it is
    * mapped to Note that, we only care the pb_graph_pin at the root
@@ -942,9 +943,6 @@ static void add_lb_router_nets(
                                sink_lb_rr_nodes, atom_ctx, atom_net_id);
     net_counter++;
   }
-
-  /* Free */
-  free_pb_graph_pin_lookup_from_index(pb_graph_pin_lookup_from_index);
 
   VTR_LOGV(verbose, "Added %lu nets to be routed.\n", net_counter);
 }
