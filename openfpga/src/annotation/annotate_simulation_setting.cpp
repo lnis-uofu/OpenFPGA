@@ -18,6 +18,7 @@
 #include "concrete_timing_info.h"
 #include "globals.h"
 #include "net_delay.h"
+#include "routing_netlist.h"
 
 /* begin namespace openfpga */
 namespace openfpga {
@@ -210,10 +211,9 @@ int annotate_simulation_setting(
      *   - MUST mention in documentation that VPR should be run in timing
      * enabled mode
      */
-    bool is_flat = g_vpr_ctx.routing().is_flat;
-    const Netlist<>& net_list = is_flat
-                                  ? (const Netlist<>&)atom_ctx.netlist()
-                                  : (const Netlist<>&)cluster_ctx.clb_nlist;
+    const RoutingNetlist net_list(atom_ctx.netlist(), cluster_ctx.clb_nlist,
+                                  atom_ctx.lookup(),
+                                  g_vpr_ctx.routing().is_flat);
     NetPinsMatrix<float> net_delay_min = make_net_pins_matrix<float>(net_list);
     NetPinsMatrix<float> net_delay_max = make_net_pins_matrix<float>(net_list);
     /* Load the min and max net delays */
@@ -221,8 +221,8 @@ int annotate_simulation_setting(
 
     /* Do final timing analysis */
     auto analysis_delay_calc = std::make_shared<AnalysisDelayCalculator>(
-      atom_ctx.netlist(), atom_ctx.lookup(), net_delay_min, net_delay_max,
-      is_flat);
+      atom_ctx.netlist(), atom_ctx.lookup(), net_list, net_delay_min,
+      net_delay_max);
     auto timing_info = make_setup_hold_timing_info(analysis_delay_calc,
                                                    e_timing_update_type::FULL);
     timing_info->update();
