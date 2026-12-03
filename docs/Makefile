@@ -3,7 +3,14 @@
 
 # You can set these variables from the command line.
 SPHINXOPTS    =
-SPHINXBUILD   = sphinx-build
+
+# Python interpreter used to run Sphinx. Running Sphinx as a module avoids the
+# shebang of the sphinx-build/sphinx-autobuild scripts, which breaks when a
+# virtual environment is moved. Override to select a specific environment, e.g.,
+#   make PYTHON=/path/to/venv/bin/python html
+PYTHON        ?= python3
+SPHINXBUILD   = $(PYTHON) -m sphinx
+SPHINXAUTOBUILD = $(PYTHON) -m sphinx_autobuild
 SOURCEDIR     = source
 BUILDDIR      = build
 
@@ -17,7 +24,7 @@ help:
 	@$(SPHINXBUILD) -M help "$(SOURCEDIR)" "$(BUILDDIR)" $(SPHINXOPTS) $(O)
 
 livehtml:
-	sphinx-autobuild -b html $(ALL_SPHINXOPTS) $(BUILDDIR)/html
+	$(SPHINXAUTOBUILD) -b html $(ALL_SPHINXOPTS) $(BUILDDIR)/html
 
 clean:
 	rm -rf $(BUILDDIR)/*
