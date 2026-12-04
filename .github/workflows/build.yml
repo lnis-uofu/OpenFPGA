@@ -201,6 +201,18 @@ jobs:
             git
             tree
 
+      - name: Locate pacman cache
+        id: pacman-cache
+        run: echo "dir=$(cygpath -m /var/cache/pacman/pkg)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pacman packages
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pacman-cache.outputs.dir }}
+          key: msys2-pacman-${{ matrix.config.os }}-${{ hashFiles('.github/workflows/build_dependency_win-msys2-*.sh') }}
+          restore-keys: |
+            msys2-pacman-${{ matrix.config.os }}-
+
       #In MSYS2, the flex package is an MSYS-native tool, meaning it installs its headers to /usr/include/FlexLexer.h. However, if you are using a MinGW-w64 environment (e.g., UCRT64, MINGW64), the compiler only looks for headers in /mingw64/include or similar toolchain-specific paths. The most common workaround is to copy or link the header from the MSYS directory to your active MinGW-w64 include directory. 
       # For python build from sources
       - name: Install dependencies
@@ -316,6 +328,18 @@ jobs:
             wget
             git
             tree
+
+      - name: Locate pacman cache
+        id: pacman-cache
+        run: echo "dir=$(cygpath -m /var/cache/pacman/pkg)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pacman packages
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pacman-cache.outputs.dir }}
+          key: msys2-pacman-${{ matrix.config.os }}-${{ hashFiles('.github/workflows/build_dependency_win-msys2-*.sh') }}
+          restore-keys: |
+            msys2-pacman-${{ matrix.config.os }}-
 
       #In MSYS2, the flex package is an MSYS-native tool, meaning it installs its headers to /usr/include/FlexLexer.h. However, if you are using a MinGW-w64 environment (e.g., UCRT64, MINGW64), the compiler only looks for headers in /mingw64/include or similar toolchain-specific paths. The most common workaround is to copy or link the header from the MSYS directory to your active MinGW-w64 include directory. 
       # For python build from sources
@@ -435,11 +459,29 @@ jobs:
       - name: vcpkg build
         uses: johnwason/vcpkg-action@v7
         id: vcpkg
+        # The vcpkg.exe download can fail transiently; retry once below
+        continue-on-error: true
         with:
           # vcpkg will automatically find and use the vcpkg.json in your repo root
           token: ${{ secrets.GITHUB_TOKEN }}
           manifest-dir: ${{ github.workspace }} # Set to the directory containing your vcpkg.json file
           triplet: x64-windows-release # This must be set with a valid vcpkg triplet
+
+      - name: Clean up failed vcpkg build
+        if: steps.vcpkg.outcome == 'failure'
+        shell: powershell
+        run: |
+          Start-Sleep -Seconds 30
+          if (Test-Path "${{ github.workspace }}\vcpkg") { Remove-Item -Recurse -Force "${{ github.workspace }}\vcpkg" }
+
+      - name: vcpkg build (retry)
+        if: steps.vcpkg.outcome == 'failure'
+        uses: johnwason/vcpkg-action@v7
+        id: vcpkg_retry
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          manifest-dir: ${{ github.workspace }}
+          triplet: x64-windows-release
 
       - name: Install WinFlexBison
         shell: powershell
