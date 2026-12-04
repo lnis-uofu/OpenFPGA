@@ -215,10 +215,40 @@ static void add_grid_module_net_connect_duplicated_pb_graph_pin(
   VTR_ASSERT(UNDEFINED != subtile_index &&
              subtile_index < grid_type_descriptor->capacity);
 
+  /* Find the port in child module */
+  std::string child_module_port_name =
+    generate_pb_type_port_name(pb_graph_pin->port);
+  ModulePortId child_module_port_id =
+    module_manager.find_module_port(child_module, child_module_port_name);
+  VTR_ASSERT(true == module_manager.valid_module_port_id(child_module,
+                                                         child_module_port_id));
+  size_t child_module_pin_id = pb_graph_pin->pin_number;
+
+  /* Grid port always has only 1 pin, it is assumed when adding these ports to
+   * the module if you need a change, please also change the port adding codes
+   */
+  size_t grid_module_pin_id = 0;
+
+  /* The pin may be on several sides of the grid. All the grid ports of the pin
+   * must share a single net driven by the child pin. A separate net per side
+   * would leave all but one grid port undriven.
+   * Add net sources and sinks:
+   * For output-to-output connection, net_source is pb_graph_pin, while
+   * net_sinks are grid pins
+   */
+  ModuleNetId net = ModuleNetId::INVALID();
+
   for (const e_side& side : grid_pin_sides) {
     if (true != grid_type_descriptor
                   ->pinloc[pin_width][pin_height][side][grid_pin_index]) {
       continue;
+    }
+
+    if (!module_manager.valid_module_net_id(grid_module, net)) {
+      net = module_manager.create_module_net(grid_module);
+      module_manager.add_module_net_source(grid_module, net, child_module,
+                                           child_instance, child_module_port_id,
+                                           child_module_pin_id);
     }
 
     /* Pins for direct connection are NOT duplicated.
@@ -226,8 +256,6 @@ static void add_grid_module_net_connect_duplicated_pb_graph_pin(
      * Xifan: I assume that each direct connection pin must have Fc=0.
      */
     if (0. == find_physical_tile_pin_Fc(grid_type_descriptor, grid_pin_index)) {
-      /* Create a net to connect the grid pin to child module pin */
-      ModuleNetId net = module_manager.create_module_net(grid_module);
       /* Find the port in grid_module */
       std::string grid_port_name = generate_grid_port_name(
         pin_width, pin_height, subtile_index, side, pin_info);
@@ -235,35 +263,12 @@ static void add_grid_module_net_connect_duplicated_pb_graph_pin(
         module_manager.find_module_port(grid_module, grid_port_name);
       VTR_ASSERT(true == module_manager.valid_module_port_id(
                            grid_module, grid_module_port_id));
-
-      /* Grid port always has only 1 pin, it is assumed when adding these ports
-       * to the module if you need a change, please also change the port adding
-       * codes
-       */
-      size_t grid_module_pin_id = 0;
-      /* Find the port in child module */
-      std::string child_module_port_name =
-        generate_pb_type_port_name(pb_graph_pin->port);
-      ModulePortId child_module_port_id =
-        module_manager.find_module_port(child_module, child_module_port_name);
-      VTR_ASSERT(true == module_manager.valid_module_port_id(
-                           child_module, child_module_port_id));
-      size_t child_module_pin_id = pb_graph_pin->pin_number;
-      /* Add net sources and sinks:
-       * For output-to-output connection, net_source is pb_graph_pin, while
-       * net_sink is grid pin
-       */
-      module_manager.add_module_net_source(grid_module, net, child_module,
-                                           child_instance, child_module_port_id,
-                                           child_module_pin_id);
       module_manager.add_module_net_sink(grid_module, net, grid_module, 0,
                                          grid_module_port_id,
                                          grid_module_pin_id);
       continue;
     }
     /* Reach here, it means this pin is on this side */
-    /* Create a net to connect the grid pin to child module pin */
-    ModuleNetId net = module_manager.create_module_net(grid_module);
     /* Find the upper port in grid_module */
     std::string grid_upper_port_name = generate_grid_duplicated_port_name(
       pin_width, pin_height, subtile_index, side, pin_info, true);
@@ -280,27 +285,6 @@ static void add_grid_module_net_connect_duplicated_pb_graph_pin(
     VTR_ASSERT(true == module_manager.valid_module_port_id(
                          grid_module, grid_module_lower_port_id));
 
-    /* Grid port always has only 1 pin, it is assumed when adding these ports to
-     * the module if you need a change, please also change the port adding codes
-     */
-    size_t grid_module_pin_id = 0;
-    /* Find the port in child module */
-    std::string child_module_port_name =
-      generate_pb_type_port_name(pb_graph_pin->port);
-    ModulePortId child_module_port_id =
-      module_manager.find_module_port(child_module, child_module_port_name);
-    VTR_ASSERT(true == module_manager.valid_module_port_id(
-                         child_module, child_module_port_id));
-    size_t child_module_pin_id = pb_graph_pin->pin_number;
-
-    /* Add net sources and sinks:
-     * For output-to-output connection,
-     * net_source is pb_graph_pin,
-     * while net_sinks are grid upper pin and grid lower pin
-     */
-    module_manager.add_module_net_source(grid_module, net, child_module,
-                                         child_instance, child_module_port_id,
-                                         child_module_pin_id);
     module_manager.add_module_net_sink(grid_module, net, grid_module, 0,
                                        grid_module_upper_port_id,
                                        grid_module_pin_id);
@@ -338,7 +322,7 @@ void add_grid_module_nets_connect_duplicated_pb_type_ports(
       add_grid_module_net_connect_pb_graph_pin(
         module_manager, grid_module, child_module, child_instance,
         child_inst_subtile_index, vpr_device_annotation, grid_type_descriptor,
-        tile_annotation, &(top_pb_graph_node->input_pins[iport][ipin]),
+        tile_annotation, &(top_pb_graph_node->pins_by_input_port[iport][ipin]),
         border_side, perimeter_cb, INPUT2INPUT_INTERC);
     }
   }
@@ -349,7 +333,7 @@ void add_grid_module_nets_connect_duplicated_pb_type_ports(
       add_grid_module_net_connect_duplicated_pb_graph_pin(
         module_manager, grid_module, child_module, child_instance,
         child_inst_subtile_index, vpr_device_annotation, grid_type_descriptor,
-        &(top_pb_graph_node->output_pins[iport][ipin]), border_side,
+        &(top_pb_graph_node->pins_by_output_port[iport][ipin]), border_side,
         perimeter_cb, OUTPUT2OUTPUT_INTERC);
     }
   }
@@ -360,7 +344,7 @@ void add_grid_module_nets_connect_duplicated_pb_type_ports(
       add_grid_module_net_connect_pb_graph_pin(
         module_manager, grid_module, child_module, child_instance,
         child_inst_subtile_index, vpr_device_annotation, grid_type_descriptor,
-        tile_annotation, &(top_pb_graph_node->clock_pins[iport][ipin]),
+        tile_annotation, &(top_pb_graph_node->pins_by_clock_port[iport][ipin]),
         border_side, perimeter_cb, INPUT2INPUT_INTERC);
     }
   }

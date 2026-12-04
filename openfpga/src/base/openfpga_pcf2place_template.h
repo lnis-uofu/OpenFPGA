@@ -15,7 +15,6 @@
 #include "read_blif.h"
 #include "read_blif_clock_info.h"
 #include "read_csv_io_pin_table.h"
-#include "read_interchange_netlist.h"
 #include "read_xml_arch_file.h"
 #include "read_xml_boundary_timing.h"
 #include "read_xml_io_location_map.h"
