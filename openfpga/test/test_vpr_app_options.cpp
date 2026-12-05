@@ -437,6 +437,26 @@ static void test_command_line_has_only_what_was_changed() {
   CHECK(given.count("--place_algorithm") == 1 &&
         given.count("bounding_box") == 1);
 
+  /* A default that a device gave is not the one of VPR: it is given. The
+   * default of VPR is not given, even if it is not the default of the device
+   */
+  {
+    AppOptions device = options;
+    CHECK(device.set_default("place.seed", "4", error));
+    CHECK(device.reset("place.seed"));
+    CHECK(device.is_default("place.seed"));
+    std::vector<std::string> device_args;
+    CHECK(openfpga::vpr_args_from_app_options(device, device_args, error));
+    const std::set<std::string> device_given(device_args.begin() + 3,
+                                             device_args.end());
+    CHECK(device_given.count("--seed") == 1 && device_given.count("4") == 1);
+    CHECK(device.set("place.seed",
+                     device.core_default_of("place.seed").to_string(), error));
+    CHECK(openfpga::vpr_args_from_app_options(device, device_args, error));
+    CHECK(0 == std::set<std::string>(device_args.begin() + 3, device_args.end())
+                 .count("--seed"));
+  }
+
   /* Back to the default: it is not given any more */
   CHECK(options.set("place.seed", "1", error));
   CHECK(openfpga::vpr_args_from_app_options(options, args, error));

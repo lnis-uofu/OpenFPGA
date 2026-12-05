@@ -2,6 +2,7 @@
 #define APP_OPTIONS_H
 
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -92,10 +93,18 @@ class AppOptions {
   std::vector<std::string> names() const;
   /* The names of the options of a group, e.g., place, sorted */
   std::vector<std::string> names(const std::string& group) const;
-  /* Return the default value of an option. The option must exist */
+  /* Return the default value of an option in this set: the one of
+   * app_option_defaults(), or the one that set_default() gave. The option must
+   * exist */
   const AppOptionValue& default_of(const std::string& name) const;
   /* Return true if an option still has its default value */
   bool is_default(const std::string& name) const;
+  /* The default of an option in app_option_defaults(), whatever
+   * set_default() gave it here: the value that the engine has when it is told
+   * nothing. The option must exist */
+  const AppOptionValue& core_default_of(const std::string& name) const;
+  /* Return true if an option has the value that the engine has by default */
+  bool is_core_default(const std::string& name) const;
 
  public: /* Public mutators */
   /* Set an option from text, see AppOptionValue::set_from_string(). Return
@@ -107,12 +116,29 @@ class AppOptions {
    */
   bool reset(const std::string& name);
   void reset_all();
+  /* Give an option another default in this set, from text as set() does. The
+   * value of the option does not change. Return false, with the reason in
+   * error, if the option does not exist or the text is not valid. Nothing
+   * changes in this case */
+  bool set_default(const std::string& name, const std::string& text,
+                   std::string& error);
+  /* Give all the options the default of app_option_defaults() again. The
+   * values do not change */
+  void reset_defaults();
   /* Add the options of app_option_defaults() that are not here yet (those
-   * that plugins registered since), at their default */
+   * that plugins registered since), at their default. An option that is here
+   * with a value and a default that app_option_defaults() has since replaced
+   * (a plugin registered it again) takes the new default, and its value if it
+   * was still at the old default; the default that set_default() gave is kept
+   */
   void add_new_defaults();
 
  private: /* Internal data */
   std::map<std::string, AppOptionValue> values_;
+  /* The default of each option, which set_default() may change */
+  std::map<std::string, AppOptionValue> defaults_;
+  /* The options that set_default() gave a default */
+  std::set<std::string> own_defaults_;
 };
 
 } /* End namespace openfpga */

@@ -36,7 +36,8 @@ class PluginApi {
   /* The shell, whose registrar is this plugin while it registers */
   Shell<OpenfpgaContext>& shell() { return shell_; }
   /* Add an application option (see set_app_option) before any session
-   * exists. The name must start with "<plugin name>." and not be taken:
+   * exists. The name must start with "<plugin name>." or with a group of the
+   * engines ("place.", "general.", ...), and not be taken:
    * ShellRegistrationError otherwise. Changing it drops `stage` and the
    * stages after it. report_app_option --json gives it the owner <plugin
    * name> */

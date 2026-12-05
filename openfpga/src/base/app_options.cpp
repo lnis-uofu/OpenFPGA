@@ -218,7 +218,8 @@ bool AppOptionValue::set_from_string(const std::string& text,
   return false;
 }
 
-AppOptions::AppOptions() : values_(app_option_defaults()) {}
+AppOptions::AppOptions()
+  : values_(app_option_defaults()), defaults_(app_option_defaults()) {}
 
 bool AppOptions::has(const std::string& name) const {
   return values_.end() != values_.find(name);
@@ -249,13 +250,24 @@ std::vector<std::string> AppOptions::names(const std::string& group) const {
 }
 
 const AppOptionValue& AppOptions::default_of(const std::string& name) const {
-  return app_option_defaults().at(name);
+  return defaults_.at(name);
 }
 
 bool AppOptions::is_default(const std::string& name) const {
   const AppOptionValue* option = find(name);
   return nullptr != option &&
          option->to_string() == default_of(name).to_string();
+}
+
+const AppOptionValue& AppOptions::core_default_of(
+  const std::string& name) const {
+  return app_option_defaults().at(name);
+}
+
+bool AppOptions::is_core_default(const std::string& name) const {
+  const AppOptionValue* option = find(name);
+  return nullptr != option &&
+         option->to_string() == core_default_of(name).to_string();
 }
 
 bool AppOptions::set(const std::string& name, const std::string& text,
@@ -283,11 +295,51 @@ bool AppOptions::reset(const std::string& name) {
   return true;
 }
 
-void AppOptions::reset_all() { values_ = app_option_defaults(); }
+void AppOptions::reset_all() { values_ = defaults_; }
+
+bool AppOptions::set_default(const std::string& name, const std::string& text,
+                             std::string& error) {
+  const auto found = defaults_.find(name);
+  if (defaults_.end() == found) {
+    error = "Application option '" + name + "' does not exist";
+    return false;
+  }
+  AppOptionValue value = found->second;
+  std::string reason;
+  if (!value.set_from_string(text, reason)) {
+    error = "Invalid default for the " + value.type_name() +
+            " application option '" + name + "': " + reason;
+    return false;
+  }
+  found->second = value;
+  own_defaults_.insert(name);
+  return true;
+}
+
+void AppOptions::reset_defaults() {
+  defaults_ = app_option_defaults();
+  own_defaults_.clear();
+}
 
 void AppOptions::add_new_defaults() {
   for (const auto& entry : app_option_defaults()) {
-    values_.insert(entry);
+    const auto here = defaults_.find(entry.first);
+    if (defaults_.end() == here) {
+      defaults_.insert(entry);
+      values_.insert(entry);
+      continue;
+    }
+    if (own_defaults_.count(entry.first) ||
+        here->second.to_string() == entry.second.to_string()) {
+      continue;
+    }
+    /* A plugin registered the option again with another default */
+    const bool at_default =
+      values_.at(entry.first).to_string() == here->second.to_string();
+    here->second = entry.second;
+    if (at_default) {
+      values_[entry.first] = entry.second;
+    }
   }
 }
 

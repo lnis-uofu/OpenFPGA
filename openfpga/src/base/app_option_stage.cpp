@@ -78,6 +78,15 @@ const std::map<std::string, OpenFpgaStage>& option_stages() {
   return stages;
 }
 
+/* The groups of the options of the engines, for a message */
+std::string group_names() {
+  std::string names;
+  for (const auto& group : group_stages()) {
+    names += (names.empty() ? "" : ", ") + group.first;
+  }
+  return names;
+}
+
 }  // End anonymous namespace
 
 bool app_option_stage(const std::string& name, OpenFpgaStage& stage) {
@@ -106,13 +115,21 @@ bool app_option_stage(const std::string& name, OpenFpgaStage& stage) {
 void register_app_option(const std::string& owner, const std::string& name,
                          const AppOptionValue& default_value,
                          const OpenFpgaStage& stage) {
-  const std::string prefix = owner + ".";
-  if (owner.empty() || name.size() <= prefix.size() ||
-      0 != name.compare(0, prefix.size(), prefix)) {
+  /* The name is <owner>.<word>, or <group>.<word> where the group is one of
+   * VPR or OpenFPGA, and the owner is whoever registers it */
+  const size_t dot = name.find('.');
+  if (owner.empty() || std::string::npos == dot || 0 == dot ||
+      dot + 1 == name.size()) {
     throw std::invalid_argument("the option '" + name +
-                                "' does not start with '" + prefix + "'");
+                                "' is not of the form <group>.<word>");
   }
-  if (std::string::npos != name.find('.', prefix.size())) {
+  const std::string group = name.substr(0, dot);
+  if (group != owner && 0 == group_stages().count(group)) {
+    throw std::invalid_argument(
+      "the option '" + name + "' does not start with '" + owner +
+      ".' or with a group of the engines (" + group_names() + ")");
+  }
+  if (std::string::npos != name.find('.', dot + 1)) {
     throw std::invalid_argument("the option '" + name +
                                 "' has more than one '.'");
   }
