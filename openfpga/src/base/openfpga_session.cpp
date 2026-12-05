@@ -358,6 +358,39 @@ void OpenFpgaSession::reset_app_options() {
   }
 }
 
+bool OpenFpgaSession::set_app_option_default(const std::string& name,
+                                             const std::string& text,
+                                             std::string& error) {
+  if (nullptr == app_options_.find(name)) {
+    error = "Application option '" + name + "' does not exist";
+    return false;
+  }
+  /* The default is checked on a copy, and the value that follows it is set
+   * first: nothing changes if either is refused */
+  AppOptions copy = app_options_;
+  if (!copy.set_default(name, text, error)) {
+    return false;
+  }
+  if (app_options_.is_default(name) &&
+      !set_app_option(name, copy.default_of(name).to_string(), error)) {
+    return false;
+  }
+  return app_options_.set_default(name, text, error);
+}
+
+void OpenFpgaSession::reset_app_option_defaults() {
+  std::vector<std::string> at_default;
+  for (const std::string& name : app_options_.names()) {
+    if (app_options_.is_default(name)) {
+      at_default.push_back(name);
+    }
+  }
+  app_options_.reset_defaults();
+  for (const std::string& name : at_default) {
+    reset_app_option(name);
+  }
+}
+
 void OpenFpgaSession::reset() {
   inputs_ = 0;
   input_files_.clear();

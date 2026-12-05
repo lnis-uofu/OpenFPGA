@@ -806,7 +806,11 @@ static void test_registered_app_option() {
   for (const auto& wrong : {std::make_pair("myplugin", "other.level"),
                             std::make_pair("other", "myplugin.level"),
                             std::make_pair("myplugin", "myplugin.a.b"),
-                            std::make_pair("place", "place.seed")}) {
+                            std::make_pair("place", "place.seed"),
+                            std::make_pair("myplugin", "place.seed"),
+                            std::make_pair("myplugin", "place.a.b"),
+                            std::make_pair("myplugin", ".level"),
+                            std::make_pair("myplugin", "myplugin.")}) {
     bool refused = false;
     try {
       openfpga::register_app_option(wrong.first, wrong.second, value,
@@ -824,6 +828,23 @@ static void test_registered_app_option() {
   CHECK(openfpga::app_option_stage("myplugin.level", stage));
   CHECK(OpenFpgaStage::ROUTED == stage);
 
+  /* An option in the group of an engine: the owner is still the plugin, and
+   * the stage is the one it gave, not the one of the group */
+  openfpga::register_app_option("myplugin", "general.myplugin_corner", value,
+                                OpenFpgaStage::PLACED);
+  CHECK("myplugin" == openfpga::app_option_owner("general.myplugin_corner"));
+  CHECK(openfpga::app_option_stage("general.myplugin_corner", stage));
+  CHECK(OpenFpgaStage::PLACED == stage);
+  /* Another plugin cannot take it, nor the options of the engines */
+  bool taken = false;
+  try {
+    openfpga::register_app_option("another", "general.myplugin_corner", value,
+                                  OpenFpgaStage::PLACED);
+  } catch (const std::invalid_argument&) {
+    taken = true;
+  }
+  CHECK(taken);
+
   /* A session made after has it, and changing it drops its stage */
   OpenFpgaSession session;
   std::string error;
@@ -831,6 +852,61 @@ static void test_registered_app_option() {
   CHECK(session.set_app_option("myplugin.level", "4", error));
   CHECK(reached_are(session, {OpenFpgaStage::DESIGN, OpenFpgaStage::DEVICE,
                               OpenFpgaStage::PACKED, OpenFpgaStage::PLACED}));
+}
+
+/* A default that a device gives: the value follows it, a reset gives it
+ * back, and the engine is still given what differs from its own default */
+static void test_session_default_of_an_option() {
+  OpenFpgaSession session;
+  std::string error;
+  run_up_to(session, OpenFpgaStage::ANALYZED);
+  const std::string core_default =
+    session.app_options().core_default_of("place.seed").to_string();
+
+  /* An option at its default takes the new one, and its stage is dropped */
+  CHECK(session.set_app_option_default("place.seed", "4", error));
+  CHECK("4" == session.app_options().find("place.seed")->to_string());
+  CHECK("4" == session.app_options().default_of("place.seed").to_string());
+  CHECK(session.app_options().is_default("place.seed"));
+  CHECK(!session.app_options().is_core_default("place.seed"));
+  CHECK(core_default ==
+        session.app_options().core_default_of("place.seed").to_string());
+  CHECK(!session.reached(OpenFpgaStage::PLACED));
+  CHECK(session.reached(OpenFpgaStage::PACKED));
+
+  /* A change is a change from the default of the device, and a reset gives
+   * the default of the device */
+  CHECK(session.set_app_option("place.seed", "9", error));
+  CHECK(!session.app_options().is_default("place.seed"));
+  CHECK(session.reset_app_option("place.seed"));
+  CHECK("4" == session.app_options().find("place.seed")->to_string());
+
+  /* A value that the person changed stays when the default changes */
+  CHECK(session.set_app_option("place.seed", "9", error));
+  CHECK(session.set_app_option_default("place.seed", "5", error));
+  CHECK("9" == session.app_options().find("place.seed")->to_string());
+  CHECK("5" == session.app_options().default_of("place.seed").to_string());
+
+  /* Nothing changes if the default is refused */
+  CHECK(!session.set_app_option_default("place.seed", "abc", error));
+  CHECK(!session.set_app_option_default("place.nope", "1", error));
+  CHECK("5" == session.app_options().default_of("place.seed").to_string());
+
+  /* The other sessions have the default of the engine */
+  OpenFpgaSession other;
+  CHECK(other.app_options().is_core_default("place.seed"));
+  CHECK(core_default ==
+        other.app_options().default_of("place.seed").to_string());
+
+  /* The defaults of the engine again: the value that was at the default
+   * follows, the one that was changed does not */
+  CHECK(session.reset_app_option("place.seed"));
+  CHECK(
+    session.set_app_option_default("router.max_router_iterations", "7", error));
+  session.reset_app_option_defaults();
+  CHECK(core_default == session.app_options().find("place.seed")->to_string());
+  CHECK(session.app_options().is_core_default("router.max_router_iterations"));
+  CHECK(session.app_options().is_default("router.max_router_iterations"));
 }
 
 /* The settings, the link, the fabric and the output of build_bitstream
@@ -906,6 +982,7 @@ int main() {
   test_architecture_state();
   test_stage_generation();
   test_registered_app_option();
+  test_session_default_of_an_option();
   test_device_without_circuit();
   test_analytical_placer();
   test_inputs();

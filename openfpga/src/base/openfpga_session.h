@@ -274,6 +274,21 @@ class OpenFpgaSession {
   bool reset_app_option(const std::string& name);
   /* Give all the options their default value back */
   void reset_app_options();
+  /* Give an option another default in this session, for example the one of a
+   * device: reset_app_option() gives it back, report_app_option shows it, and
+   * the option is "changed" when it differs from it. An option that still had
+   * its default takes the new one as its value, with the effect of
+   * set_app_option() on the stages. The engine is still given the option when
+   * it differs from the default of the engine (is_core_default()). Return
+   * false, and change nothing, if the option does not exist, the text is not
+   * valid, or the value would change and the option is fixed (fixed_option())
+   */
+  bool set_app_option_default(const std::string& name, const std::string& text,
+                              std::string& error);
+  /* Give the options the defaults of the engine again (those that
+   * set_app_option_default() changed), and their value if it was at the old
+   * default */
+  void reset_app_option_defaults();
   /* Add the options that plugins registered since the session was made */
   void add_registered_app_options() { app_options_.add_new_defaults(); }
   /* Record that the results of a valid stage were read from a file. They are

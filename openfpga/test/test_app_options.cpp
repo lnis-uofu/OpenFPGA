@@ -272,6 +272,47 @@ static void test_reset() {
   CHECK(!options.is_default("place.nope"));
 }
 
+static void test_default_of_a_set() {
+  AppOptions options;
+  AppOptions other;
+  std::string error;
+  const std::string core = options.core_default_of("place.seed").to_string();
+  CHECK(options.set("place.seed", "9", error));
+
+  /* Another default changes neither the value nor the default of the engine */
+  CHECK(options.set_default("place.seed", "4", error));
+  CHECK("9" == options.find("place.seed")->to_string());
+  CHECK("4" == options.default_of("place.seed").to_string());
+  CHECK(core == options.core_default_of("place.seed").to_string());
+  CHECK(!options.is_default("place.seed"));
+  CHECK(!options.is_core_default("place.seed"));
+  /* A copy has it, another set does not */
+  CHECK("4" == AppOptions(options).default_of("place.seed").to_string());
+  CHECK(core == other.default_of("place.seed").to_string());
+
+  CHECK(options.reset("place.seed"));
+  CHECK("4" == options.find("place.seed")->to_string());
+  CHECK(options.is_default("place.seed"));
+  CHECK(!options.is_core_default("place.seed"));
+  CHECK(options.set("place.seed", core, error));
+  CHECK(options.is_core_default("place.seed"));
+  CHECK(!options.is_default("place.seed"));
+  options.reset_all();
+  CHECK("4" == options.find("place.seed")->to_string());
+
+  /* A text that is not valid, and an option that does not exist */
+  CHECK(!options.set_default("place.seed", "abc", error));
+  CHECK(contains(error, "abc"));
+  CHECK("4" == options.default_of("place.seed").to_string());
+  CHECK(!options.set_default("place.nope", "1", error));
+  CHECK(contains(error, "does not exist"));
+
+  /* The defaults of the engine again, with the values left alone */
+  options.reset_defaults();
+  CHECK(core == options.default_of("place.seed").to_string());
+  CHECK("4" == options.find("place.seed")->to_string());
+}
+
 static void test_copies_are_independent() {
   AppOptions first;
   std::string error;
@@ -310,6 +351,7 @@ int main() {
   test_error_message();
   test_reset();
   test_copies_are_independent();
+  test_default_of_a_set();
   test_session_owns_options();
 
   if (0 != num_failures) {

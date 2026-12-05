@@ -65,7 +65,8 @@ bool vpr_args_from_app_options(const AppOptions& options,
   args.push_back(arch->string_value);
   args.push_back(circuit);
 
-  /* The options that are not at their default value */
+  /* The options that are not at the default value of VPR (a default that a
+   * device gave is not the one of VPR: the option is given to it) */
   for (const VprOptionSpec& spec : vpr_option_specs()) {
     const std::string name = std::string(spec.group) + "." + spec.name;
     const std::string flag = spec.flag;
@@ -74,7 +75,7 @@ bool vpr_args_from_app_options(const AppOptions& options,
       continue;
     }
     const AppOptionValue* option = options.find(name);
-    if (nullptr == option || options.is_default(name)) {
+    if (nullptr == option || options.is_core_default(name)) {
       continue;
     }
 
