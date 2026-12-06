@@ -5,7 +5,6 @@
     "zlib",
     "readline",
     "openssl",
-    "pkgconf",
-    "capnproto"
+    "pkgconf"
   ]
 }
