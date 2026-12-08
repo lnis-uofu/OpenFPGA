@@ -34,6 +34,11 @@ std::string& constraints_command() {
   return name;
 }
 
+std::string& sdc_command() {
+  static std::string name;
+  return name;
+}
+
 const std::vector<std::string> SOURCE_SUFFIXES = {".v", ".sv", ".vh"};
 const size_t MAX_SOURCE_FILES = 20;
 const uintmax_t MAX_SOURCE_BYTES = 1024 * 1024;
@@ -323,6 +328,10 @@ const std::string& design_constraints_command() {
   return constraints_command();
 }
 
+void set_design_sdc_command(const std::string& name) { sdc_command() = name; }
+
+const std::string& design_sdc_command() { return sdc_command(); }
+
 SynthesisPlan make_synthesis_plan(const SynthesisRequest& request,
                                   const SynthesisTarget* target) {
   check_top(request.top);
@@ -549,8 +558,11 @@ DesignDirectory read_design_directory(const fs::path& given,
         entry.contains("stage") && entry["stage"].is_string()
           ? entry["stage"].get<std::string>()
           : std::string("both");
-      if ("synthesis" != stage && design.sdc.empty()) {
-        design.sdc = inside(entry.value("path", json()), "file");
+      if ("synthesis" != stage) {
+        design.sdc_files.push_back(inside(entry.value("path", json()), "file"));
+        if (design.sdc.empty()) {
+          design.sdc = design.sdc_files.back();
+        }
       }
     } else if ("constraints" == type_of(entry)) {
       if (!design.constraints.empty()) {

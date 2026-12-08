@@ -58,6 +58,13 @@ bool synthesis_target(const OpenfpgaContext& ctx, SynthesisTarget& target);
 void set_design_constraints_command(const std::string& name);
 const std::string& design_constraints_command();
 
+/* The command that read_design gives each SDC of the implementation of a
+ * design to, as "<command> --file <sdc>", e.g., a command of a plugin that
+ * puts them together in one file for VPR; "" for none, and the first SDC is
+ * then filename.sdc_file. Set by a plugin at register */
+void set_design_sdc_command(const std::string& name);
+const std::string& design_sdc_command();
+
 /* What is refused before Yosys runs: the arguments, the sources, the design.
  * The message says why */
 class SynthesisRefused : public std::runtime_error {
@@ -120,8 +127,11 @@ struct DesignDirectory {
   /* The netlist to read instead of synthesizing: of a design with no RTL, or
    * the one of the label that was asked for. Empty otherwise */
   std::filesystem::path netlist;
-  /* The SDC of the stage implementation (or of both), or empty */
+  /* The first SDC of the stage implementation (or of both), or empty */
   std::filesystem::path sdc;
+  /* All the SDC files of the stage implementation (or of both), in the order
+   * of the manifest */
+  std::vector<std::filesystem::path> sdc_files;
   /* The constraints file of the design (type constraints), or empty */
   std::filesystem::path constraints;
 };
