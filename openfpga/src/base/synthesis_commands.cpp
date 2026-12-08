@@ -244,11 +244,40 @@ int synthesize_command(Shell<OpenfpgaContext>* shell, OpenfpgaContext& ctx,
   return give(ctx, answer, status);
 }
 
-/* The SDC of a design (of the implementation, or of both stages) is the one
- * of VPR */
-int give_sdc(OpenfpgaContext& ctx, const DesignDirectory& design) {
-  if (design.sdc.empty()) {
+/* The SDC files of a design (of the implementation, or of both stages): each
+ * is given to the command that a plugin named (set_design_sdc_command), which
+ * puts them together for VPR. With none, the first is the one of VPR */
+int give_sdc(Shell<OpenfpgaContext>* shell, OpenfpgaContext& ctx,
+             const DesignDirectory& design) {
+  if (design.sdc_files.empty()) {
     return CMD_EXEC_SUCCESS;
+  }
+  const std::string& name = design_sdc_command();
+  if (!name.empty()) {
+    const std::string command_name = name.substr(0, name.find(' '));
+    const ShellCommandId command = shell->command(command_name);
+    if (ShellCommandId::INVALID() == command ||
+        shell->command_removed(command)) {
+      VTR_LOG_ERROR(
+        "The design '%s' has an SDC, and the command '%s' that reads it is "
+        "not there\n",
+        design.name.c_str(), command_name.c_str());
+      return CMD_EXEC_FATAL_ERROR;
+    }
+    for (const fs::path& sdc : design.sdc_files) {
+      const std::string read = name + " --file \"" + sdc.string() + "\"";
+      if (CMD_EXEC_SUCCESS != shell->execute_command(read.c_str(), ctx)) {
+        return CMD_EXEC_FATAL_ERROR;
+      }
+    }
+    return CMD_EXEC_SUCCESS;
+  }
+  if (1 < design.sdc_files.size()) {
+    VTR_LOG_WARN(
+      "The design '%s' has %zu SDC files of the implementation: VPR reads "
+      "the first, '%s'\n",
+      design.name.c_str(), design.sdc_files.size(),
+      design.sdc.string().c_str());
   }
   if (ctx.session().constraints().timing) {
     VTR_LOG_ERROR(
@@ -281,6 +310,11 @@ int read_design_command(Shell<OpenfpgaContext>* shell, OpenfpgaContext& ctx,
   answer["design_folder"] = whole(design.folder);
   answer["top"] = design.top.empty() ? json() : json(design.top);
   answer["sdc"] = design.sdc.empty() ? json() : json(whole(design.sdc));
+  json sdc_files = json::array();
+  for (const fs::path& sdc : design.sdc_files) {
+    sdc_files.push_back(whole(sdc));
+  }
+  answer["sdc_files"] = sdc_files;
   answer["constraints_file"] =
     design.constraints.empty() ? json() : json(whole(design.constraints));
   const bool check = switch_of(cmd, context, "check");
@@ -296,7 +330,7 @@ int read_design_command(Shell<OpenfpgaContext>* shell, OpenfpgaContext& ctx,
     answer["netlist"] = whole(design.netlist);
     answer["synthesized"] = false;
     answer["circuit_read"] = false;
-    if (!check && CMD_EXEC_SUCCESS != give_sdc(ctx, design)) {
+    if (!check && CMD_EXEC_SUCCESS != give_sdc(shell, ctx, design)) {
       return CMD_EXEC_FATAL_ERROR;
     }
     if (!check && !no_read) {
@@ -346,7 +380,7 @@ int read_design_command(Shell<OpenfpgaContext>* shell, OpenfpgaContext& ctx,
     answer["circuit_read"] = false;
     return give(ctx, answer, CMD_EXEC_SUCCESS);
   }
-  if (CMD_EXEC_SUCCESS != give_sdc(ctx, design)) {
+  if (CMD_EXEC_SUCCESS != give_sdc(shell, ctx, design)) {
     return CMD_EXEC_FATAL_ERROR;
   }
   const int status = run_plan(
