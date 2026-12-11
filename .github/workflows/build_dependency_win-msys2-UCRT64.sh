@@ -4,14 +4,34 @@
 # Converted from Ubuntu 22.04 apt-get script
 # Run this script inside an MSYS2 MINGW64 shell (or UCRT64)
 
-# Update package database
+# Make pacman downloads resilient to flaky mirrors:
+#  - curl retries each file and resumes partial downloads
+#  - the download timeout is disabled so slow mirrors do not abort a transfer
+if ! grep -q '^XferCommand' /etc/pacman.conf; then
+    sed -i '/^\[options\]/a XferCommand = /usr/bin/curl -fL -C - --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 30 %u -o %o' /etc/pacman.conf
+fi
+if ! grep -q '^DisableDownloadTimeout' /etc/pacman.conf; then
+    sed -i '/^\[options\]/a DisableDownloadTimeout' /etc/pacman.conf
+fi
+
+# Retry a command a few times with a growing backoff
+retry() {
+    local attempt
+    for attempt in 1 2 3 4; do
+        "$@" && return 0
+        echo "Command failed (attempt ${attempt}/4): $*" >&2
+        sleep $((attempt * 20))
+    done
+    return 1
+}
+
+# The system is already updated by msys2/setup-msys2 (update: true), so no
+# second full upgrade (pacman -Syu) is needed here.
 # Latest gcc-16 is not yet stable. Pacman can only install the rolling version. So comment it out
-#pacman -Syu --noconfirm
 #    mingw-w64-ucrt-x86_64-toolchain \
 
-pacman -Syu
 # This is for code compilation
-pacman -S --noconfirm --needed \
+retry pacman -S --noconfirm --needed \
     autoconf \
     automake \
     libtool \
@@ -40,7 +60,6 @@ pacman -S --noconfirm --needed \
     mingw-w64-ucrt-x86_64-make \
     perl \
     mingw-w64-ucrt-x86_64-pkg-config \
-    mingw-w64-ucrt-x86_64-python3 \
     mingw-w64-ucrt-x86_64-python \
     mingw-w64-ucrt-x86_64-python-pip \
     mingw-w64-ucrt-x86_64-python-setuptools \
@@ -67,9 +86,9 @@ pacman -S --noconfirm --needed \
     mingw-w64-ucrt-x86_64-capnproto \
     mingw-w64-ucrt-x86_64-wineditline \
     mingw-w64-ucrt-x86_64-gtest \
-    mingw-w64-ucrt-x86_64-openssl
+    mingw-w64-ucrt-x86_64-openssl || exit 1
 
 # This is for openfpga regression tests
-pacman -S --noconfirm --needed \
+retry pacman -S --noconfirm --needed \
     mingw-w64-ucrt-x86_64-gtkwave \
-    mingw-w64-ucrt-x86_64-iverilog
+    mingw-w64-ucrt-x86_64-iverilog || exit 1
