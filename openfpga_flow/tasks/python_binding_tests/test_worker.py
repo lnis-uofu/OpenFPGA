@@ -272,7 +272,7 @@ def test_a_worker_is_restored_from_its_checkpoint(openfpga_module, make, golden,
     assert isinstance(outcome["error"], openfpga_module.WorkerCrashed)
 
     state = worker.restart()
-    assert state.reached == ["DEVICE", "PACKED"]
+    assert state.reached == ["DESIGN", "DEVICE", "PACKED"]
     assert worker.options["place.seed"] == 3
     # The flow goes on from the packing, with a placement that is quick
     worker.options["place.place_inner_num"] = 0.5
@@ -282,7 +282,7 @@ def test_a_worker_is_restored_from_its_checkpoint(openfpga_module, make, golden,
 
     # A worker is also made from a checkpoint
     with openfpga_module.RemoteSession.restore(tmp_path / "ckpt", cwd=tmp_path / "again") as other:
-        assert other.state().reached == ["DEVICE", "PACKED", "PLACED", "ROUTED"]
+        assert other.state().reached == ["DESIGN", "DEVICE", "PACKED", "PLACED", "ROUTED"]
         assert without_header(other.state().results.routing) == wanted
         assert analysis_numbers(other.analysis().log) == analysis_numbers(worker.analysis().log)
 

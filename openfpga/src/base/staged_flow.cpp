@@ -50,6 +50,8 @@ const char* input_command(const OpenFpgaInput& input) {
 /* The name of the command that runs a stage */
 const char* stage_command(const OpenFpgaStage& stage) {
   switch (stage) {
+    case OpenFpgaStage::DESIGN:
+      return "read_circuit";
     case OpenFpgaStage::PACKED:
       return "pack";
     case OpenFpgaStage::PLACED:
@@ -502,6 +504,10 @@ bool ensure_device(OpenFpgaSession& session) {
     }
     run = vpr::current_vpr_run();
   }
+  /* VPR read the netlist of the circuit again: the design is there */
+  if (!session.reached(OpenFpgaStage::DESIGN)) {
+    session.complete(OpenFpgaStage::DESIGN);
+  }
   if (OpenFpgaStage::UNINIT == run->last_stage &&
       !create_device(session, *run)) {
     return false;
@@ -631,6 +637,8 @@ bool read_circuit_input(OpenFpgaSession& session, const std::string& file) {
     session.fail_input(OpenFpgaInput::CIRCUIT);
     return false;
   }
+  /* VPR read the netlist: the design is there */
+  session.complete(OpenFpgaStage::DESIGN);
   /* The device is created if the last input has been read */
   if (session.has_all_inputs()) {
     return ensure_device(session);

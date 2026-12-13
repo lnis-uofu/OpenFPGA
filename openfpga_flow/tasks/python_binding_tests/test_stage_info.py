@@ -13,7 +13,7 @@ import pytest
 from test_equivalence import Golden
 
 SCHEMAS = Path(__file__).resolve().parents[3] / "openfpga_flow" / "schemas"
-FLOW = ["DEVICE", "PACKED", "PLACED", "ROUTED", "ANALYZED"]
+FLOW = ["DESIGN", "DEVICE", "PACKED", "PLACED", "ROUTED", "ANALYZED"]
 ALL = FLOW + ["REPACKED", "BITSTREAM"]
 
 
@@ -64,6 +64,7 @@ def test_every_option_is_under_the_stage_it_tunes(session):
 def test_the_stages_are_the_tree_of_the_flow(session):
     stages = by_stage(session.stage_info())
     assert {name: s.requires for name, s in stages.items()} == {
+        "DESIGN": None,
         "DEVICE": None,
         "PACKED": "DEVICE",
         "PLACED": "PACKED",
@@ -82,7 +83,9 @@ def test_the_stages_are_the_tree_of_the_flow(session):
     ]
     assert stages["ANALYZED"].dropped_by_change == ["ANALYZED"]
     assert stages["REPACKED"].dropped_by_change == ["REPACKED", "BITSTREAM"]
-    assert stages["DEVICE"].dropped_by_change == ALL
+    # DEVICE does not need DESIGN, but comes after it: dropping DESIGN drops everything
+    assert stages["DESIGN"].dropped_by_change == ALL
+    assert stages["DEVICE"].dropped_by_change == ALL[1:]
 
 
 def test_a_change_drops_the_stages_that_the_answer_says(session):
@@ -115,7 +118,9 @@ def test_a_stage_is_asked_by_its_name_or_its_command(session):
     for name in ("placed", "Placed", "place", "read_placement"):
         assert session.stage_info(stage=name).stages == placed.stages, name
     assert [s.stage for s in session.stage_info(stage="read_routing").stages] == ["ROUTED"]
-    assert [s.stage for s in session.stage_info(stage="read_circuit").stages] == ["DEVICE"]
+    assert [s.stage for s in session.stage_info(stage="read_circuit").stages] == ["DESIGN"]
+    assert [s.stage for s in session.stage_info(stage="read_design").stages] == ["DESIGN"]
+    assert [s.stage for s in session.stage_info(stage="read_vpr_arch").stages] == ["DEVICE"]
     assert session.stage_info().filter == dataclasses.replace(placed.filter, stage=None)
 
 
@@ -173,7 +178,7 @@ def test_the_stages_that_are_reached(openfpga_module, golden, tmp_path, monkeypa
     session.read_circuit(golden.circuit)
     session.pack()
     reached = [s.stage for s in session.stage_info().stages if s.reached]
-    assert reached == session.state().reached == ["DEVICE", "PACKED"]
+    assert reached == session.state().reached == ["DESIGN", "DEVICE", "PACKED"]
     run_rest = ("place", "route", "analysis")
     for stage in run_rest:
         getattr(session, stage)()

@@ -69,7 +69,7 @@ def test_synthesize_reads_the_circuit_on_the_architectures(session, tmp_path):
     assert answer["target"] is None and answer["lut_size"] == 6
     assert answer["netlist"] == str(tmp_path / "synth" / "and2.blif")
     assert Path(answer["netlist"]).is_file() and Path(answer["script"]).is_file()
-    assert session.state().reached == ["DEVICE"]
+    assert session.state().reached == ["DESIGN", "DEVICE"]
     validate(session.shell.run("synthesize --top and2 --files and2.v --lut_size 6 --no_read").data)
     assert "${CONSTRAINT_SYNTHESIS}" not in Path(answer["script"]).read_text()
 
@@ -221,7 +221,7 @@ def test_the_journal_replays_the_synthesis(openfpga_module, tmp_path, monkeypatc
         "read_design",
     ]
     replayed = openfpga_module.Session.replay(tmp_path / "journal")
-    assert replayed.state().reached == ["DEVICE"]
+    assert replayed.state().reached == ["DESIGN", "DEVICE"]
 
 
 def test_the_sdc_of_a_design_of_a_netlist_is_the_one_of_vpr(session, tmp_path):

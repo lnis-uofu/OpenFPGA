@@ -116,7 +116,7 @@ def overused_nodes(log):
 
 def test_a_failed_route_is_recorded_and_the_stages_before_it_stay(failed):
     state = failed.session.state()
-    assert state.reached == ["DEVICE", "PACKED", "PLACED"]
+    assert state.reached == ["DESIGN", "DEVICE", "PACKED", "PLACED"]
     assert state.failed.stage == "ROUTED"
     assert "Routing failed" in state.failed.message
     assert str(failed.session.options["router.route_chan_width"]) in state.failed.message
@@ -182,7 +182,7 @@ def test_the_next_route_gives_what_it_gives_without_the_failure(
     # The option is what made it fail: the failure is forgotten with the stage
     assert session.state().failed is None
     session.route()
-    assert session.state().reached == ["DEVICE", "PACKED", "PLACED", "ROUTED"]
+    assert session.state().reached == ["DESIGN", "DEVICE", "PACKED", "PLACED", "ROUTED"]
     assert session.state().failed is None
     for name, content in expected.items():
         assert (after / name).read_bytes() == content, name
@@ -205,14 +205,14 @@ def test_a_checkpoint_does_not_save_the_stage_that_failed(failed, tmp_path, open
     session = failed.session
     directory = session.checkpoint(tmp_path / "saved")
     manifest = json.loads((Path(directory) / "checkpoint.json").read_text())
-    assert manifest["stages"] == ["DEVICE", "PACKED", "PLACED"]
+    assert manifest["stages"] == ["DESIGN", "DEVICE", "PACKED", "PLACED"]
     assert "routing" not in manifest["results"]
     assert not list(Path(directory).glob("*.route"))
     # The checkpoint is the flow without the failure: the options that made it fail are not
     # kept as a failure, and the flow goes on from there
     restored = openfpga_module.Session.restore(directory)
     assert restored.state().failed is None
-    assert restored.state().reached == ["DEVICE", "PACKED", "PLACED"]
+    assert restored.state().reached == ["DESIGN", "DEVICE", "PACKED", "PLACED"]
 
 
 def test_the_answer_follows_its_schema(failed):
@@ -250,7 +250,7 @@ def test_a_circuit_that_does_not_fit_leaves_the_device(too_big):
     result = too_big.shell.run("pack", check=False)
     assert result.status != 0
     state = too_big.state()
-    assert state.reached == ["DEVICE"]
+    assert state.reached == ["DESIGN", "DEVICE"]
     assert state.failed.stage == "PACKED" and "Packing failed" in state.failed.message
     assert state.results.packing is None
 

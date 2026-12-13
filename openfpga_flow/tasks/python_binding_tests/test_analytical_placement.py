@@ -18,7 +18,7 @@ from test_equivalence import (  # noqa: F401
 )
 
 SCHEMAS = Path(__file__).resolve().parents[3] / "openfpga_flow" / "schemas"
-REACHED = ["DEVICE", "PACKED", "PLACED"]
+REACHED = ["DESIGN", "DEVICE", "PACKED", "PLACED"]
 
 
 def staged_ap(golden, shell):
@@ -105,14 +105,14 @@ def test_pack_and_place_both_pack_and_place_at_once(session, command):
 def test_a_change_to_the_placement_drops_the_packing_too(session):
     session.pack()
     session.options["place.seed"] = 7
-    assert session.state().reached == ["DEVICE"]
+    assert session.state().reached == ["DESIGN", "DEVICE"]
     session.pack()
     session.options["aplace.ap_timing_tradeoff"] = 0.3
-    assert session.state().reached == ["DEVICE"]
+    assert session.state().reached == ["DESIGN", "DEVICE"]
     session.pack()
     # A change of the placer drops the packing, as any packing option
     session.options["place.placer"] = "classic"
-    assert session.state().reached == ["DEVICE"]
+    assert session.state().reached == ["DESIGN", "DEVICE"]
 
 
 def test_a_route_that_is_run_again_makes_the_same_placement(session, golden):
@@ -191,7 +191,7 @@ def test_a_session_is_restored_with_its_placer(openfpga_module, golden, tmp_path
     got, restored_bits, reached = in_dir(other, again)
     assert got == wanted
     assert restored_bits == bits
-    assert reached == ["DEVICE"]
+    assert reached == ["DESIGN", "DEVICE"]
 
 
 def test_a_failure_of_the_analytical_placer_is_told(openfpga_module, tmp_path, monkeypatch):
@@ -205,6 +205,6 @@ def test_a_failure_of_the_analytical_placer_is_told(openfpga_module, tmp_path, m
     result = session.shell.run("pack", check=False)
     assert result.status != 0
     state = session.state()
-    assert state.reached == ["DEVICE"]
+    assert state.reached == ["DESIGN", "DEVICE"]
     assert state.failed.stage == "PACKED"
     assert "Analytical placement failed" in state.failed.message

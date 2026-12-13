@@ -18,7 +18,7 @@ report_session
 
   Answer with what the flow that is run stage by stage has done: kind ``session``, not read from a stage. It works at any time, and needs no stage.
 
-  - ``reached``: the stages that are valid, in the order of the flow (``DEVICE``, ``PACKED``, ``PLACED``, ``ROUTED``, ``ANALYZED``, ...). A stage that an option or an input made out of date is not in it. The list is empty when the data of VPR that the session worked with was replaced, e.g., by ``vpr`` or by another shell
+  - ``reached``: the stages that are valid, in the order of the flow (``DESIGN``, ``DEVICE``, ``PACKED``, ``PLACED``, ``ROUTED``, ``ANALYZED``, ...). A stage that an option or an input made out of date is not in it. The list is empty when the data of VPR that the session worked with was replaced, e.g., by ``vpr`` or by another shell
   - ``inputs``: ``vpr_arch`` (``file`` and ``layout``), ``openfpga_arch`` and ``circuit`` (``file``): where each was read from, as a whole path. ``null`` for an input that is not read
   - ``failed``: ``stage`` and ``message`` of the stage (``PACKED``, ``PLACED`` or ``ROUTED``) that failed last and left what it made, e.g., a route that found no legal routing; ``null`` otherwise, and once the stage runs again or is dropped
   - ``results``: ``packing``, ``placement`` and ``routing``: the file of the results of a stage that is reached, which is the one that VPR wrote, or the one that ``read_packing``, ``read_placement`` or ``read_routing`` read instead of running the stage. ``null`` for the other stages. The path is whole, from the current directory of the process
@@ -33,7 +33,7 @@ report_stage
 
   Answer with what can be changed for each stage of the flow: kind ``stage_info``, from the table of the application options. It is a bounded list, for the question "what can I change after ``place``?". It reads the session only, so it works at any time and needs no data of VPR.
 
-  For each stage (``DEVICE``, ``PACKED``, ``PLACED``, ``ROUTED``, ``ANALYZED``, ``REPACKED``, ``BITSTREAM``):
+  For each stage (``DESIGN``, ``DEVICE``, ``PACKED``, ``PLACED``, ``ROUTED``, ``ANALYZED``, ``REPACKED``, ``BITSTREAM``):
 
   - ``requires``: the stage before it in the flow, and ``commands``: the commands that reach it
   - ``reached`` and ``failed`` (the message, if the stage failed and left its data): as in ``report_session``
