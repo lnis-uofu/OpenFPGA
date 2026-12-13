@@ -25,15 +25,20 @@ enum class OpenFpgaInput : int {
  * Stages of an OpenFPGA flow.
  * They form a tree, not a line:
  *
- *   UNINIT - DEVICE - PACKED - PLACED - ROUTED -+- ANALYZED
- *                                               |
- *                                               +- REPACKED - BITSTREAM
+ *   UNINIT - DESIGN - DEVICE - PACKED - PLACED - ROUTED -+- ANALYZED
+ *                                                        |
+ *                                                        +- REPACKED
+ *                                                           - BITSTREAM
  *
- * The stage before another one in the tree is the one it requires
+ * The stage before another one in the tree is the one it requires, with one
+ * exception: DEVICE is made from the architectures alone, without DESIGN.
+ * PACKED needs both. Dropping a stage still drops every stage after it in
+ * the tree: dropping DESIGN drops DEVICE
  *******************************************************************/
 enum class OpenFpgaStage : int {
   UNINIT = 0, /* Nothing done yet */
-  DEVICE,     /* Inputs read, device created */
+  DESIGN,     /* Circuit read: VPR has its netlist and its top module */
+  DEVICE,     /* Architectures read, device created */
   PACKED,
   PLACED,
   ROUTED,
@@ -42,9 +47,14 @@ enum class OpenFpgaStage : int {
   BITSTREAM
 };
 
-/* The stage that a stage requires: its parent in the tree of stages. UNINIT
- * for UNINIT and DEVICE */
+/* The stage that a stage requires to run: its parent in the tree of stages.
+ * UNINIT for UNINIT, DESIGN and DEVICE (the device is made without the
+ * design) */
 OpenFpgaStage required_stage(const OpenFpgaStage& stage);
+
+/* Return true if a stage is the other one, or comes after it in the tree:
+ * dropping the other one drops it. DEVICE comes after DESIGN */
+bool stage_follows(const OpenFpgaStage& stage, const OpenFpgaStage& other);
 
 /* Name of an input or a stage, to be used in messages */
 std::string to_string(const OpenFpgaInput& input);
@@ -108,7 +118,10 @@ struct SessionConstraints {
  *   been read. Reading an input again drops the results of all the
  *   stages. Reading the VPR architecture again also drops the circuit,
  *   which was read against the previous one
- * - DEVICE can only be run once all the inputs have been read
+ * - DESIGN is reached when the circuit is read: VPR read its netlist. It
+ *   is dropped, with every stage, when an input is read again or dropped
+ * - DEVICE can only be run once both architectures have been read
+ * - PACKED needs DEVICE and DESIGN
  * - Any other stage can only be run once the stage it requires is valid
  * - Running a stage invalidates the results of all the stages that
  *   depend on it, i.e., the ones after it in the tree. The stages on the

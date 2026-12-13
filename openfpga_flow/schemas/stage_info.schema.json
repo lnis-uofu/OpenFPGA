@@ -39,6 +39,7 @@
           "properties": {
             "stage": {
               "enum": [
+                "DESIGN",
                 "DEVICE",
                 "PACKED",
                 "PLACED",
@@ -77,6 +78,7 @@
             "properties": {
               "stage": {
                 "enum": [
+                  "DESIGN",
                   "DEVICE",
                   "PACKED",
                   "PLACED",
@@ -118,6 +120,7 @@
                 "type": "array",
                 "items": {
                   "enum": [
+                    "DESIGN",
                     "DEVICE",
                     "PACKED",
                     "PLACED",

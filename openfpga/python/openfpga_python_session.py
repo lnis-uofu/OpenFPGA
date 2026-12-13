@@ -225,7 +225,7 @@ class RunReport:
 @dataclasses.dataclass(frozen=True)
 class SessionState:
     """Answer of report_session: what the flow has done. reached lists the stages
-    that are valid (DEVICE, PACKED, PLACED, ROUTED, ANALYZED, ...); a stage that
+    that are valid (DESIGN, DEVICE, PACKED, PLACED, ROUTED, ANALYZED, ...); a stage that
     an option or an input changed is not in it. It is empty if the data of VPR
     that the session worked with was replaced"""
 
@@ -660,7 +660,7 @@ _CHECKPOINT_RESULTS = (
     ("placement", "PLACED", "read_placement"),
     ("routing", "ROUTED", "read_routing"),
 )
-_CHECKPOINT_STAGES = ("DEVICE", "PACKED", "PLACED", "ROUTED", "ANALYZED")
+_CHECKPOINT_STAGES = ("DESIGN", "DEVICE", "PACKED", "PLACED", "ROUTED", "ANALYZED")
 
 
 def _sha256(path):
@@ -1222,9 +1222,9 @@ class Session:
         directory is replaced.
         """
         state = self.state()
-        # The device is made from the architectures alone: a flow without a circuit has
+        # The device is made from the architectures alone: a flow without a design has
         # nothing of its own to save
-        if "DEVICE" not in state.reached or state.inputs.circuit is None:
+        if "DESIGN" not in state.reached or "DEVICE" not in state.reached:
             raise CheckpointError("Nothing to save: the flow has not read all its inputs")
         directory = os.fspath(directory)
         os.makedirs(directory, exist_ok=True)

@@ -27,8 +27,9 @@ static int num_failures = 0;
 
 using Stages = std::vector<OpenFpgaStage>;
 
-static const Stages main_path = {OpenFpgaStage::DEVICE, OpenFpgaStage::PACKED,
-                                 OpenFpgaStage::PLACED, OpenFpgaStage::ROUTED};
+static const Stages main_path = {OpenFpgaStage::DESIGN, OpenFpgaStage::DEVICE,
+                                 OpenFpgaStage::PACKED, OpenFpgaStage::PLACED,
+                                 OpenFpgaStage::ROUTED};
 
 /* Run the whole flow: the inputs, then the stages down to BITSTREAM */
 static void run_all(OpenFpgaSession& session) {
@@ -153,7 +154,8 @@ static void test_device_options_keep_inputs() {
   OpenFpgaSession session;
   run_all(session);
   CHECK(set(session, "general.num_workers", "2"));
-  CHECK(session.reached_stages().empty());
+  /* The design read stays */
+  CHECK(session.reached_stages() == Stages{OpenFpgaStage::DESIGN});
   CHECK(session.has_all_inputs());
   CHECK(session.can_run(OpenFpgaStage::DEVICE));
 }
@@ -164,6 +166,7 @@ static void test_option_of_stage_not_reached() {
   CHECK(session.read_input(OpenFpgaInput::VPR_ARCH));
   CHECK(session.read_input(OpenFpgaInput::OPENFPGA_ARCH));
   CHECK(session.read_input(OpenFpgaInput::CIRCUIT));
+  CHECK(session.complete(OpenFpgaStage::DESIGN));
   CHECK(session.complete(OpenFpgaStage::DEVICE));
   CHECK(session.complete(OpenFpgaStage::PACKED));
   const Stages before = session.reached_stages();

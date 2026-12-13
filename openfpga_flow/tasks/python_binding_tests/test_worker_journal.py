@@ -53,7 +53,7 @@ def test_a_worker_that_starts_again_goes_on_with_the_journal(
     thread.join(10)
     assert isinstance(outcome["error"], openfpga_module.WorkerError)
     state = worker.restart()  # restored from the checkpoint of the packing
-    assert state.reached == ["DEVICE", "PACKED"]
+    assert state.reached == ["DESIGN", "DEVICE", "PACKED"]
     # The restore is not written twice: the journal is what it was
     assert lines(tmp_path / "journal" / "replay.openfpga") == before
     worker.place()

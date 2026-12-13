@@ -12,7 +12,7 @@ import pytest
 
 from test_equivalence import Golden
 
-FLOW = ["DEVICE", "PACKED", "PLACED", "ROUTED", "ANALYZED"]
+FLOW = ["DESIGN", "DEVICE", "PACKED", "PLACED", "ROUTED", "ANALYZED"]
 SDC = """create_clock -period {period} clk
 set_input_delay 0 -clock clk [get_ports {{*}}]
 set_output_delay 0 -clock clk [get_ports {{*}}]
@@ -176,7 +176,7 @@ def test_the_clock_period_is_what_a_path_requires(session, work):
     assert worst_path(session)[0] == 0
     (work / "ten.sdc").write_text(SDC.format(period=10))
     change = session.read_sdc(work / "ten.sdc")
-    assert change.dropped == FLOW
+    assert change.dropped == FLOW[1:]
     log = run(session)
     required, arrival, slack = worst_path(session)
     assert required == pytest.approx(10, abs=1e-3)
@@ -247,7 +247,7 @@ def test_an_option_says_which_stages_it_dropped(session):
     change = session.set_option("place.seed", 3)
     assert (change.option, change.before, change.after) == ("place.seed", 1, 3)
     assert change.dropped == ["PLACED", "ROUTED", "ANALYZED"]
-    assert session.state().reached == ["DEVICE", "PACKED"]
+    assert session.state().reached == ["DESIGN", "DEVICE", "PACKED"]
     # An option of a stage that is not reached changes nothing else
     assert session.set_option("router.max_router_iterations", 40).dropped == []
     assert session.set_option("place.seed", 3).dropped == []
