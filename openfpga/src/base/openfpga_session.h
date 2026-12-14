@@ -249,6 +249,11 @@ class OpenFpgaSession {
   /* Mark a stage as done. Return false, and leave the session untouched, if
    * the stage cannot be run now */
   bool complete(const OpenFpgaStage& stage);
+  /* A design directory was read and its circuit is not read yet (RTL that
+   * is still to be synthesized): reach DESIGN without a netlist. PACKED and
+   * the stages after it still need the circuit. Any input read drops it, as
+   * it drops every stage; reading the circuit reaches DESIGN as usual */
+  void load_design();
   /* Mark a stage as failed: it is dropped, with the stages that depend on it.
    * The message says why. The failure is remembered until the stage is run
    * again, or until it is dropped for another reason (an option or an input
