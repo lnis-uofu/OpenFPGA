@@ -25,15 +25,16 @@ enum class OpenFpgaInput : int {
  * Stages of an OpenFPGA flow.
  * They form a tree, not a line:
  *
- *   UNINIT - DESIGN - DEVICE - PACKED - PLACED - ROUTED -+- ANALYZED
- *                                                        |
- *                                                        +- REPACKED
- *                                                           - BITSTREAM
+ *   UNINIT -+- DESIGN -+- PACKED - PLACED - ROUTED -+- ANALYZED
+ *           |          |                            |
+ *           +- DEVICE -+                            +- REPACKED
+ *                                                      - BITSTREAM
  *
- * The stage before another one in the tree is the one it requires, with one
- * exception: DEVICE is made from the architectures alone, without DESIGN.
- * PACKED needs both. Dropping a stage still drops every stage after it in
- * the tree: dropping DESIGN drops DEVICE
+ * The stage before another one in the tree is the one it requires.
+ * DESIGN and DEVICE are side by side: the device is made from the
+ * architectures alone, and the netlist is read without the device. PACKED
+ * needs both. Dropping a stage drops every stage after it in the tree:
+ * dropping DESIGN drops PACKED and the later stages, and keeps DEVICE
  *******************************************************************/
 enum class OpenFpgaStage : int {
   UNINIT = 0, /* Nothing done yet */
@@ -48,12 +49,13 @@ enum class OpenFpgaStage : int {
 };
 
 /* The stage that a stage requires to run: its parent in the tree of stages.
- * UNINIT for UNINIT, DESIGN and DEVICE (the device is made without the
- * design) */
+ * UNINIT for UNINIT, DESIGN and DEVICE. PACKED has two parents, DEVICE and
+ * DESIGN: this gives DEVICE */
 OpenFpgaStage required_stage(const OpenFpgaStage& stage);
 
 /* Return true if a stage is the other one, or comes after it in the tree:
- * dropping the other one drops it. DEVICE comes after DESIGN */
+ * dropping the other one drops it. PACKED comes after both DESIGN and
+ * DEVICE; DESIGN and DEVICE do not come after each other */
 bool stage_follows(const OpenFpgaStage& stage, const OpenFpgaStage& other);
 
 /* Name of an input or a stage, to be used in messages */

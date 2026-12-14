@@ -55,9 +55,11 @@ bool stage_follows(const OpenFpgaStage& stage, const OpenFpgaStage& other) {
     if (cur == other) {
       return true;
     }
-    /* DEVICE does not need DESIGN, but comes after it */
-    cur = OpenFpgaStage::DEVICE == cur ? OpenFpgaStage::DESIGN
-                                       : required_stage(cur);
+    /* PACKED has a second parent, DESIGN, next to the one it requires */
+    if (OpenFpgaStage::PACKED == cur && OpenFpgaStage::DESIGN == other) {
+      return true;
+    }
+    cur = required_stage(cur);
   }
   return false;
 }

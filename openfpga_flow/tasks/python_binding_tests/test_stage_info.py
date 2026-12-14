@@ -83,8 +83,8 @@ def test_the_stages_are_the_tree_of_the_flow(session):
     ]
     assert stages["ANALYZED"].dropped_by_change == ["ANALYZED"]
     assert stages["REPACKED"].dropped_by_change == ["REPACKED", "BITSTREAM"]
-    # DEVICE does not need DESIGN, but comes after it: dropping DESIGN drops everything
-    assert stages["DESIGN"].dropped_by_change == ALL
+    # DESIGN and DEVICE are side by side: dropping one keeps the other
+    assert stages["DESIGN"].dropped_by_change == [s for s in ALL if s != "DEVICE"]
     assert stages["DEVICE"].dropped_by_change == ALL[1:]
 
 
