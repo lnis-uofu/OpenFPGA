@@ -17,15 +17,17 @@ namespace openfpga {
 namespace {
 
 const OpenFpgaStage FLOW_STAGES[] = {
-  OpenFpgaStage::DEVICE,   OpenFpgaStage::PACKED,   OpenFpgaStage::PLACED,
-  OpenFpgaStage::ROUTED,   OpenFpgaStage::ANALYZED, OpenFpgaStage::REPACKED,
-  OpenFpgaStage::BITSTREAM};
+  OpenFpgaStage::DESIGN,   OpenFpgaStage::DEVICE,   OpenFpgaStage::PACKED,
+  OpenFpgaStage::PLACED,   OpenFpgaStage::ROUTED,   OpenFpgaStage::ANALYZED,
+  OpenFpgaStage::REPACKED, OpenFpgaStage::BITSTREAM};
 
 /* The commands that reach a stage */
 std::vector<std::string> stage_commands(const OpenFpgaStage& stage) {
   switch (stage) {
+    case OpenFpgaStage::DESIGN:
+      return {"read_circuit", "read_design"};
     case OpenFpgaStage::DEVICE:
-      return {"read_vpr_arch", "read_openfpga_arch", "read_circuit"};
+      return {"read_vpr_arch", "read_openfpga_arch"};
     case OpenFpgaStage::PACKED:
       return {"pack", "read_packing"};
     case OpenFpgaStage::PLACED:
@@ -49,18 +51,6 @@ std::string lower(std::string text) {
     return static_cast<char>(std::tolower(c));
   });
   return text;
-}
-
-/* Return true if a stage is the other one, or comes after it in the tree */
-bool is_or_depends_on(const OpenFpgaStage& stage, const OpenFpgaStage& other) {
-  OpenFpgaStage cur = stage;
-  while (OpenFpgaStage::UNINIT != cur) {
-    if (cur == other) {
-      return true;
-    }
-    cur = required_stage(cur);
-  }
-  return false;
 }
 
 }  // End anonymous namespace
@@ -141,7 +131,7 @@ bool stage_info_json(const OpenFpgaSession& session, const std::string& stage,
     failure != nullptr ? json.value(*failure) : json.null();
     json.key("dropped_by_change").begin_array();
     for (const OpenFpgaStage& other : FLOW_STAGES) {
-      if (is_or_depends_on(other, current)) {
+      if (stage_follows(other, current)) {
         json.value(to_string(other));
       }
     }

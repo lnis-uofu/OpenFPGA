@@ -295,8 +295,8 @@ int give_sdc(Shell<OpenfpgaContext>* shell, OpenfpgaContext& ctx,
   return CMD_EXEC_SUCCESS;
 }
 
-int read_design_command(Shell<OpenfpgaContext>* shell, OpenfpgaContext& ctx,
-                        const Command& cmd, const CommandContext& context) {
+int read_design_impl(Shell<OpenfpgaContext>* shell, OpenfpgaContext& ctx,
+                     const Command& cmd, const CommandContext& context) {
   DesignDirectory design;
   try {
     design = read_design_directory(value_of(cmd, context, "file"),
@@ -386,6 +386,18 @@ int read_design_command(Shell<OpenfpgaContext>* shell, OpenfpgaContext& ctx,
   const int status = run_plan(
     shell, ctx, plan, switch_of(cmd, context, "no_run"), no_read, answer);
   return give(ctx, answer, status);
+}
+
+/* A design directory that was read, RTL or netlist, is a design that is
+ * loaded: the stage DESIGN is reached, also while its RTL is not synthesized
+ * (a netlist that was read is reached by VPR reading it already) */
+int read_design_command(Shell<OpenfpgaContext>* shell, OpenfpgaContext& ctx,
+                        const Command& cmd, const CommandContext& context) {
+  const int status = read_design_impl(shell, ctx, cmd, context);
+  if (CMD_EXEC_SUCCESS == status && !switch_of(cmd, context, "check")) {
+    ctx.mutable_session().load_design();
+  }
+  return status;
 }
 
 /* The hierarchy of a design (design_hierarchy.h): its RTL elaborated by a

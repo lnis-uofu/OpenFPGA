@@ -8,9 +8,9 @@ namespace openfpga {
 namespace {
 
 constexpr OpenFpgaStage all_stages[] = {
-  OpenFpgaStage::DEVICE,   OpenFpgaStage::PACKED,   OpenFpgaStage::PLACED,
-  OpenFpgaStage::ROUTED,   OpenFpgaStage::ANALYZED, OpenFpgaStage::REPACKED,
-  OpenFpgaStage::BITSTREAM};
+  OpenFpgaStage::DESIGN,   OpenFpgaStage::DEVICE,   OpenFpgaStage::PACKED,
+  OpenFpgaStage::PLACED,   OpenFpgaStage::ROUTED,   OpenFpgaStage::ANALYZED,
+  OpenFpgaStage::REPACKED, OpenFpgaStage::BITSTREAM};
 
 constexpr OpenFpgaInput all_inputs[] = {OpenFpgaInput::VPR_ARCH,
                                         OpenFpgaInput::OPENFPGA_ARCH,
@@ -24,23 +24,12 @@ unsigned bit(const OpenFpgaStage& stage) {
   return 1u << static_cast<int>(stage);
 }
 
-/* Return true if a stage is the other one, or comes after it in the tree */
-bool is_or_depends_on(const OpenFpgaStage& stage, const OpenFpgaStage& other) {
-  OpenFpgaStage cur = stage;
-  while (OpenFpgaStage::UNINIT != cur) {
-    if (cur == other) {
-      return true;
-    }
-    cur = required_stage(cur);
-  }
-  return false;
-}
-
 }  // End anonymous namespace
 
 OpenFpgaStage required_stage(const OpenFpgaStage& stage) {
   switch (stage) {
     case OpenFpgaStage::UNINIT:
+    case OpenFpgaStage::DESIGN:
     case OpenFpgaStage::DEVICE:
       return OpenFpgaStage::UNINIT;
     case OpenFpgaStage::PACKED:
@@ -58,6 +47,21 @@ OpenFpgaStage required_stage(const OpenFpgaStage& stage) {
       break;
   }
   return OpenFpgaStage::UNINIT;
+}
+
+bool stage_follows(const OpenFpgaStage& stage, const OpenFpgaStage& other) {
+  OpenFpgaStage cur = stage;
+  while (OpenFpgaStage::UNINIT != cur) {
+    if (cur == other) {
+      return true;
+    }
+    /* PACKED has a second parent, DESIGN, next to the one it requires */
+    if (OpenFpgaStage::PACKED == cur && OpenFpgaStage::DESIGN == other) {
+      return true;
+    }
+    cur = required_stage(cur);
+  }
+  return false;
 }
 
 std::string to_string(const OpenFpgaInput& input) {
@@ -78,6 +82,8 @@ std::string to_string(const OpenFpgaStage& stage) {
   switch (stage) {
     case OpenFpgaStage::UNINIT:
       return "UNINIT";
+    case OpenFpgaStage::DESIGN:
+      return "DESIGN";
     case OpenFpgaStage::DEVICE:
       return "DEVICE";
     case OpenFpgaStage::PACKED:
@@ -140,11 +146,18 @@ bool OpenFpgaSession::can_run(const OpenFpgaStage& stage) const {
   if (OpenFpgaStage::UNINIT == stage) {
     return false;
   }
-  /* The device is made from the architectures; the circuit is packed on it */
+  /* The design is the circuit read; the device is made from the
+   * architectures; the design is packed on the device */
+  if (OpenFpgaStage::DESIGN == stage) {
+    return has_input(OpenFpgaInput::CIRCUIT);
+  }
   if (OpenFpgaStage::DEVICE == stage) {
     return has_architectures();
   }
-  if (OpenFpgaStage::PACKED == stage && !has_input(OpenFpgaInput::CIRCUIT)) {
+  /* DESIGN may be reached with no circuit (load_design): packing needs the
+   * netlist */
+  if (OpenFpgaStage::PACKED == stage &&
+      (!reached(OpenFpgaStage::DESIGN) || !has_input(OpenFpgaInput::CIRCUIT))) {
     return false;
   }
   return reached(required_stage(stage));
@@ -219,6 +232,14 @@ bool OpenFpgaSession::complete(const OpenFpgaStage& stage) {
   stages_ |= bit(stage);
   stage_generations_[stage] = ++completions_;
   return true;
+}
+
+void OpenFpgaSession::load_design() {
+  if (reached(OpenFpgaStage::DESIGN)) {
+    return;
+  }
+  stages_ |= bit(OpenFpgaStage::DESIGN);
+  stage_generations_[OpenFpgaStage::DESIGN] = ++completions_;
 }
 
 uint64_t OpenFpgaSession::stage_generation(const OpenFpgaStage& stage) const {
@@ -386,7 +407,7 @@ void OpenFpgaSession::reset() {
 void OpenFpgaSession::invalidate_stage_and_dependents(
   const OpenFpgaStage& stage) {
   for (const OpenFpgaStage& other : all_stages) {
-    if (is_or_depends_on(other, stage)) {
+    if (stage_follows(other, stage)) {
       if (OpenFpgaStage::BITSTREAM == other) {
         bitstream_output_ = BitstreamOutput();
       }

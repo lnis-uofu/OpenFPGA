@@ -35,6 +35,7 @@
           "type": "array",
           "items": {
             "enum": [
+              "DESIGN",
               "DEVICE",
               "PACKED",
               "PLACED",

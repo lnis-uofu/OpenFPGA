@@ -219,7 +219,7 @@ def test_replay_gives_what_the_first_run_gave(openfpga_module, first, tmp_path, 
     assert (
         replayed.state().reached
         == session.state.reached
-        == ["DEVICE", "PACKED", "PLACED", "ROUTED"]
+        == ["DESIGN", "DEVICE", "PACKED", "PLACED", "ROUTED"]
     )
     assert results(replayed) == session.results
     assert replayed.state().inputs == session.state.inputs

@@ -34,9 +34,9 @@ static const OpenFpgaInput all_inputs[] = {OpenFpgaInput::VPR_ARCH,
 
 /* All the stages, in the order they can be run along the main path */
 static const OpenFpgaStage all_stages[] = {
-  OpenFpgaStage::DEVICE,   OpenFpgaStage::PACKED,   OpenFpgaStage::PLACED,
-  OpenFpgaStage::ROUTED,   OpenFpgaStage::ANALYZED, OpenFpgaStage::REPACKED,
-  OpenFpgaStage::BITSTREAM};
+  OpenFpgaStage::DESIGN,   OpenFpgaStage::DEVICE,   OpenFpgaStage::PACKED,
+  OpenFpgaStage::PLACED,   OpenFpgaStage::ROUTED,   OpenFpgaStage::ANALYZED,
+  OpenFpgaStage::REPACKED, OpenFpgaStage::BITSTREAM};
 
 static void read_all_inputs(OpenFpgaSession& session) {
   for (const OpenFpgaInput& input : all_inputs) {
@@ -132,9 +132,10 @@ static void test_input_orders() {
 static void test_forward_flow() {
   OpenFpgaSession session;
   read_all_inputs(session);
-  /* Only DEVICE can run once the inputs are read */
+  /* Only DESIGN and DEVICE can run once the inputs are read */
   for (const OpenFpgaStage& stage : all_stages) {
-    CHECK(session.can_run(stage) == (stage == OpenFpgaStage::DEVICE));
+    CHECK(session.can_run(stage) ==
+          (stage == OpenFpgaStage::DESIGN || stage == OpenFpgaStage::DEVICE));
   }
   for (const OpenFpgaStage& stage : all_stages) {
     CHECK(session.can_run(stage));
@@ -151,6 +152,7 @@ static void test_no_skipping() {
   CHECK(!session.complete(OpenFpgaStage::PLACED));
   CHECK(session.reached_stages().empty());
 
+  CHECK(session.complete(OpenFpgaStage::DESIGN));
   CHECK(session.complete(OpenFpgaStage::DEVICE));
   CHECK(!session.complete(OpenFpgaStage::PLACED));
   CHECK(!session.complete(OpenFpgaStage::ROUTED));
@@ -158,11 +160,12 @@ static void test_no_skipping() {
   CHECK(!session.complete(OpenFpgaStage::REPACKED));
   CHECK(!session.complete(OpenFpgaStage::BITSTREAM));
   /* A rejected stage leaves the session where it was */
-  CHECK(reached_are(session, {OpenFpgaStage::DEVICE}));
+  CHECK(reached_are(session, {OpenFpgaStage::DESIGN, OpenFpgaStage::DEVICE}));
 
   CHECK(session.complete(OpenFpgaStage::PACKED));
   CHECK(!session.complete(OpenFpgaStage::ROUTED));
-  CHECK(reached_are(session, {OpenFpgaStage::DEVICE, OpenFpgaStage::PACKED}));
+  CHECK(reached_are(session, {OpenFpgaStage::DESIGN, OpenFpgaStage::DEVICE,
+                              OpenFpgaStage::PACKED}));
 }
 
 static void test_branches() {
@@ -198,14 +201,15 @@ static void test_rerun_invalidates_dependents() {
 
   /* Routing again drops both branches */
   CHECK(session.complete(OpenFpgaStage::ROUTED));
-  CHECK(reached_are(session, {OpenFpgaStage::DEVICE, OpenFpgaStage::PACKED,
-                              OpenFpgaStage::PLACED, OpenFpgaStage::ROUTED}));
+  CHECK(reached_are(session, {OpenFpgaStage::DESIGN, OpenFpgaStage::DEVICE,
+                              OpenFpgaStage::PACKED, OpenFpgaStage::PLACED,
+                              OpenFpgaStage::ROUTED}));
 
   /* Placing again drops the routing and what follows */
   run_all(session);
   CHECK(session.complete(OpenFpgaStage::PLACED));
-  CHECK(reached_are(session, {OpenFpgaStage::DEVICE, OpenFpgaStage::PACKED,
-                              OpenFpgaStage::PLACED}));
+  CHECK(reached_are(session, {OpenFpgaStage::DESIGN, OpenFpgaStage::DEVICE,
+                              OpenFpgaStage::PACKED, OpenFpgaStage::PLACED}));
   CHECK(session.can_run(OpenFpgaStage::ROUTED));
   CHECK(!session.can_run(OpenFpgaStage::ANALYZED));
   CHECK(!session.can_run(OpenFpgaStage::REPACKED));
@@ -213,12 +217,14 @@ static void test_rerun_invalidates_dependents() {
   /* Packing again drops everything but the device */
   run_all(session);
   CHECK(session.complete(OpenFpgaStage::PACKED));
-  CHECK(reached_are(session, {OpenFpgaStage::DEVICE, OpenFpgaStage::PACKED}));
+  CHECK(reached_are(session, {OpenFpgaStage::DESIGN, OpenFpgaStage::DEVICE,
+                              OpenFpgaStage::PACKED}));
 
-  /* Running the device again drops all the stages and keeps the inputs */
+  /* Running the device again drops the stages after it, and keeps the
+   * design and the inputs */
   run_all(session);
   CHECK(session.complete(OpenFpgaStage::DEVICE));
-  CHECK(reached_are(session, {OpenFpgaStage::DEVICE}));
+  CHECK(reached_are(session, {OpenFpgaStage::DESIGN, OpenFpgaStage::DEVICE}));
   CHECK(session.has_all_inputs());
 }
 
@@ -380,7 +386,8 @@ static void test_failure() {
   /* A failed stage and the ones that depend on it are dropped */
   run_all(session);
   session.fail(OpenFpgaStage::PLACED);
-  CHECK(reached_are(session, {OpenFpgaStage::DEVICE, OpenFpgaStage::PACKED}));
+  CHECK(reached_are(session, {OpenFpgaStage::DESIGN, OpenFpgaStage::DEVICE,
+                              OpenFpgaStage::PACKED}));
   CHECK(session.can_run(OpenFpgaStage::PLACED));
   CHECK(!session.can_run(OpenFpgaStage::ROUTED));
 
@@ -402,17 +409,19 @@ static void test_failure() {
   CHECK(session.reached(OpenFpgaStage::REPACKED));
   CHECK(!session.reached(OpenFpgaStage::BITSTREAM));
 
-  /* A failure of the device drops all the stages, and keeps the inputs */
+  /* A failure of the device drops the stages after it, and keeps the design
+   * and the inputs */
   run_all(session);
   session.fail(OpenFpgaStage::DEVICE);
-  CHECK(session.reached_stages().empty());
+  CHECK(reached_are(session, {OpenFpgaStage::DESIGN}));
   CHECK(session.has_all_inputs());
   CHECK(session.can_run(OpenFpgaStage::DEVICE));
 
   /* Failing a stage that was not reached changes nothing */
   run_up_to(session, OpenFpgaStage::PACKED);
   session.fail(OpenFpgaStage::ANALYZED);
-  CHECK(reached_are(session, {OpenFpgaStage::DEVICE, OpenFpgaStage::PACKED}));
+  CHECK(reached_are(session, {OpenFpgaStage::DESIGN, OpenFpgaStage::DEVICE,
+                              OpenFpgaStage::PACKED}));
   OpenFpgaSession fresh;
   fresh.fail(OpenFpgaStage::ROUTED);
   fresh.fail(OpenFpgaStage::UNINIT);
@@ -513,6 +522,7 @@ static void test_imported_file() {
   session.read_input(OpenFpgaInput::VPR_ARCH);
   session.read_input(OpenFpgaInput::OPENFPGA_ARCH);
   session.read_input(OpenFpgaInput::CIRCUIT);
+  session.complete(OpenFpgaStage::DESIGN);
   session.complete(OpenFpgaStage::DEVICE);
   session.complete(OpenFpgaStage::PACKED);
   session.set_imported(OpenFpgaStage::PACKED, "a.net");
@@ -539,8 +549,104 @@ static void test_imported_file() {
   CHECK(session.imported_file(OpenFpgaStage::PACKED).empty());
 }
 
+/* A design directory that is read is a design that is loaded, also when its
+ * RTL is not synthesized and there is no circuit */
+static void test_design_loaded() {
+  OpenFpgaSession session;
+  CHECK(session.read_input(OpenFpgaInput::VPR_ARCH));
+  CHECK(session.read_input(OpenFpgaInput::OPENFPGA_ARCH));
+  CHECK(session.complete(OpenFpgaStage::DEVICE));
+
+  /* DESIGN is reached with no circuit; DEVICE is kept */
+  session.load_design();
+  CHECK(reached_are(session, {OpenFpgaStage::DESIGN, OpenFpgaStage::DEVICE}));
+  /* Packing needs the netlist: a design without a circuit cannot be packed */
+  CHECK(!session.can_run(OpenFpgaStage::PACKED));
+  CHECK(!session.complete(OpenFpgaStage::PACKED));
+  /* Loading it again changes nothing */
+  session.load_design();
+  CHECK(reached_are(session, {OpenFpgaStage::DESIGN, OpenFpgaStage::DEVICE}));
+
+  /* Reading the circuit drops every stage, as an input does, and VPR reaching
+   * DESIGN again makes it a design with a circuit that can be packed */
+  CHECK(session.read_input(OpenFpgaInput::CIRCUIT));
+  CHECK(session.reached_stages().empty());
+  CHECK(session.complete(OpenFpgaStage::DESIGN));
+  CHECK(session.complete(OpenFpgaStage::DEVICE));
+  CHECK(session.can_run(OpenFpgaStage::PACKED));
+
+  /* Reading an input drops it, as it drops every stage */
+  session.reset();
+  CHECK(session.read_input(OpenFpgaInput::VPR_ARCH));
+  session.load_design();
+  CHECK(reached_are(session, {OpenFpgaStage::DESIGN}));
+  CHECK(session.read_input(OpenFpgaInput::OPENFPGA_ARCH));
+  CHECK(session.reached_stages().empty());
+}
+
+static void test_design_stage() {
+  OpenFpgaSession session;
+  CHECK(session.read_input(OpenFpgaInput::VPR_ARCH));
+  CHECK(session.read_input(OpenFpgaInput::OPENFPGA_ARCH));
+  /* The device is made from the architectures alone, without the design */
+  CHECK(!session.can_run(OpenFpgaStage::DESIGN));
+  CHECK(session.complete(OpenFpgaStage::DEVICE));
+  CHECK(!session.can_run(OpenFpgaStage::PACKED));
+  CHECK(reached_are(session, {OpenFpgaStage::DEVICE}));
+
+  /* The design is the circuit read; packing needs it */
+  CHECK(session.read_input(OpenFpgaInput::CIRCUIT));
+  CHECK(session.reached_stages().empty());
+  CHECK(session.complete(OpenFpgaStage::DEVICE));
+  CHECK(!session.can_run(OpenFpgaStage::PACKED));
+  CHECK(session.complete(OpenFpgaStage::DESIGN));
+  /* DESIGN and DEVICE are side by side: completing one keeps the other */
+  CHECK(reached_are(session, {OpenFpgaStage::DESIGN, OpenFpgaStage::DEVICE}));
+  CHECK(session.complete(OpenFpgaStage::PACKED));
+  CHECK(session.complete(OpenFpgaStage::PLACED));
+  CHECK(reached_are(session, {OpenFpgaStage::DESIGN, OpenFpgaStage::DEVICE,
+                              OpenFpgaStage::PACKED, OpenFpgaStage::PLACED}));
+
+  /* A change of the design drops packing and what follows, and keeps the
+   * device */
+  session.fail(OpenFpgaStage::DESIGN);
+  CHECK(reached_are(session, {OpenFpgaStage::DEVICE}));
+  CHECK(!session.can_run(OpenFpgaStage::PACKED));
+  CHECK(session.complete(OpenFpgaStage::DESIGN));
+  CHECK(session.complete(OpenFpgaStage::PACKED));
+  CHECK(reached_are(session, {OpenFpgaStage::DESIGN, OpenFpgaStage::DEVICE,
+                              OpenFpgaStage::PACKED}));
+
+  /* A change of the device keeps the design */
+  session.fail(OpenFpgaStage::DEVICE);
+  CHECK(reached_are(session, {OpenFpgaStage::DESIGN}));
+
+  /* Dropping the circuit drops the design, and every stage */
+  CHECK(session.complete(OpenFpgaStage::DEVICE));
+  session.drop_input(OpenFpgaInput::CIRCUIT);
+  CHECK(session.reached_stages().empty());
+  CHECK(!session.can_run(OpenFpgaStage::DESIGN));
+
+  /* Another circuit drops the design too */
+  run_up_to(session, OpenFpgaStage::PACKED);
+  CHECK(session.read_input(OpenFpgaInput::CIRCUIT));
+  CHECK(session.reached_stages().empty());
+
+  /* Every stage but DEVICE comes after DESIGN, and every stage but DESIGN
+   * comes after DEVICE */
+  for (const OpenFpgaStage& stage : all_stages) {
+    CHECK(openfpga::stage_follows(stage, OpenFpgaStage::DESIGN) ==
+          (OpenFpgaStage::DEVICE != stage));
+    CHECK(openfpga::stage_follows(stage, OpenFpgaStage::DEVICE) ==
+          (OpenFpgaStage::DESIGN != stage));
+  }
+  CHECK(openfpga::to_string(OpenFpgaStage::DESIGN) == "DESIGN");
+}
+
 static void test_required_stage() {
   CHECK(openfpga::required_stage(OpenFpgaStage::UNINIT) ==
+        OpenFpgaStage::UNINIT);
+  CHECK(openfpga::required_stage(OpenFpgaStage::DESIGN) ==
         OpenFpgaStage::UNINIT);
   CHECK(openfpga::required_stage(OpenFpgaStage::DEVICE) ==
         OpenFpgaStage::UNINIT);
@@ -567,7 +673,7 @@ static void test_context_has_session() {
 }
 
 /* The device is made from the architectures alone; packing needs the
- * circuit */
+ * design */
 static void test_device_without_circuit() {
   OpenFpgaSession session;
   CHECK(session.read_input(OpenFpgaInput::VPR_ARCH));
@@ -582,6 +688,9 @@ static void test_device_without_circuit() {
   CHECK(session.read_input(OpenFpgaInput::CIRCUIT));
   CHECK(session.can_run(OpenFpgaStage::DEVICE));
   CHECK(session.complete(OpenFpgaStage::DEVICE));
+  CHECK(!session.can_run(OpenFpgaStage::PACKED));
+  CHECK(session.complete(OpenFpgaStage::DESIGN));
+  CHECK(session.complete(OpenFpgaStage::DEVICE));
   CHECK(session.can_run(OpenFpgaStage::PACKED));
 }
 
@@ -595,22 +704,23 @@ static void test_analytical_placer() {
   CHECK(session.set_app_option("place.placer", "analytical", error));
   CHECK(session.analytical_placer());
   /* place.placer tunes the packing */
-  CHECK(reached_are(session, {OpenFpgaStage::DEVICE}));
+  CHECK(reached_are(session, {OpenFpgaStage::DESIGN, OpenFpgaStage::DEVICE}));
   CHECK(session.complete(OpenFpgaStage::PACKED));
   CHECK(session.complete(OpenFpgaStage::PLACED));
   CHECK(session.complete(OpenFpgaStage::ROUTED));
   CHECK(session.set_app_option("place.seed", "7", error));
-  CHECK(reached_are(session, {OpenFpgaStage::DEVICE}));
+  CHECK(reached_are(session, {OpenFpgaStage::DESIGN, OpenFpgaStage::DEVICE}));
   CHECK(session.complete(OpenFpgaStage::PACKED));
   CHECK(session.complete(OpenFpgaStage::PLACED));
   session.fail(OpenFpgaStage::PLACED, "");
-  CHECK(reached_are(session, {OpenFpgaStage::DEVICE}));
+  CHECK(reached_are(session, {OpenFpgaStage::DESIGN, OpenFpgaStage::DEVICE}));
   /* The classic placer keeps the packing */
   CHECK(session.set_app_option("place.placer", "classic", error));
   CHECK(session.complete(OpenFpgaStage::PACKED));
   CHECK(session.complete(OpenFpgaStage::PLACED));
   CHECK(session.set_app_option("place.seed", "8", error));
-  CHECK(reached_are(session, {OpenFpgaStage::DEVICE, OpenFpgaStage::PACKED}));
+  CHECK(reached_are(session, {OpenFpgaStage::DESIGN, OpenFpgaStage::DEVICE,
+                              OpenFpgaStage::PACKED}));
 }
 
 /* What a plugin keeps with the architectures goes when one is read */
@@ -740,8 +850,8 @@ static void test_registered_app_option() {
   std::string error;
   run_up_to(session, OpenFpgaStage::ANALYZED);
   CHECK(session.set_app_option("myplugin.level", "4", error));
-  CHECK(reached_are(session, {OpenFpgaStage::DEVICE, OpenFpgaStage::PACKED,
-                              OpenFpgaStage::PLACED}));
+  CHECK(reached_are(session, {OpenFpgaStage::DESIGN, OpenFpgaStage::DEVICE,
+                              OpenFpgaStage::PACKED, OpenFpgaStage::PLACED}));
 }
 
 /* A default that a device gives: the value follows it, a reset gives it
@@ -894,6 +1004,8 @@ int main() {
   test_input_file();
   test_imported_file();
   test_required_stage();
+  test_design_stage();
+  test_design_loaded();
   test_context_has_session();
   test_bitstream_state();
 
