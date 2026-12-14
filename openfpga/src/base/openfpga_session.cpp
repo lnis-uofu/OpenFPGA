@@ -154,7 +154,10 @@ bool OpenFpgaSession::can_run(const OpenFpgaStage& stage) const {
   if (OpenFpgaStage::DEVICE == stage) {
     return has_architectures();
   }
-  if (OpenFpgaStage::PACKED == stage && !reached(OpenFpgaStage::DESIGN)) {
+  /* DESIGN may be reached with no circuit (load_design): packing needs the
+   * netlist */
+  if (OpenFpgaStage::PACKED == stage &&
+      (!reached(OpenFpgaStage::DESIGN) || !has_input(OpenFpgaInput::CIRCUIT))) {
     return false;
   }
   return reached(required_stage(stage));
@@ -229,6 +232,14 @@ bool OpenFpgaSession::complete(const OpenFpgaStage& stage) {
   stages_ |= bit(stage);
   stage_generations_[stage] = ++completions_;
   return true;
+}
+
+void OpenFpgaSession::load_design() {
+  if (reached(OpenFpgaStage::DESIGN)) {
+    return;
+  }
+  stages_ |= bit(OpenFpgaStage::DESIGN);
+  stage_generations_[OpenFpgaStage::DESIGN] = ++completions_;
 }
 
 uint64_t OpenFpgaSession::stage_generation(const OpenFpgaStage& stage) const {

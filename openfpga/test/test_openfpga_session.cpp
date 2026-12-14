@@ -549,6 +549,41 @@ static void test_imported_file() {
   CHECK(session.imported_file(OpenFpgaStage::PACKED).empty());
 }
 
+/* A design directory that is read is a design that is loaded, also when its
+ * RTL is not synthesized and there is no circuit */
+static void test_design_loaded() {
+  OpenFpgaSession session;
+  CHECK(session.read_input(OpenFpgaInput::VPR_ARCH));
+  CHECK(session.read_input(OpenFpgaInput::OPENFPGA_ARCH));
+  CHECK(session.complete(OpenFpgaStage::DEVICE));
+
+  /* DESIGN is reached with no circuit; DEVICE is kept */
+  session.load_design();
+  CHECK(reached_are(session, {OpenFpgaStage::DESIGN, OpenFpgaStage::DEVICE}));
+  /* Packing needs the netlist: a design without a circuit cannot be packed */
+  CHECK(!session.can_run(OpenFpgaStage::PACKED));
+  CHECK(!session.complete(OpenFpgaStage::PACKED));
+  /* Loading it again changes nothing */
+  session.load_design();
+  CHECK(reached_are(session, {OpenFpgaStage::DESIGN, OpenFpgaStage::DEVICE}));
+
+  /* Reading the circuit drops every stage, as an input does, and VPR reaching
+   * DESIGN again makes it a design with a circuit that can be packed */
+  CHECK(session.read_input(OpenFpgaInput::CIRCUIT));
+  CHECK(session.reached_stages().empty());
+  CHECK(session.complete(OpenFpgaStage::DESIGN));
+  CHECK(session.complete(OpenFpgaStage::DEVICE));
+  CHECK(session.can_run(OpenFpgaStage::PACKED));
+
+  /* Reading an input drops it, as it drops every stage */
+  session.reset();
+  CHECK(session.read_input(OpenFpgaInput::VPR_ARCH));
+  session.load_design();
+  CHECK(reached_are(session, {OpenFpgaStage::DESIGN}));
+  CHECK(session.read_input(OpenFpgaInput::OPENFPGA_ARCH));
+  CHECK(session.reached_stages().empty());
+}
+
 static void test_design_stage() {
   OpenFpgaSession session;
   CHECK(session.read_input(OpenFpgaInput::VPR_ARCH));
@@ -893,6 +928,7 @@ int main() {
   test_imported_file();
   test_required_stage();
   test_design_stage();
+  test_design_loaded();
   test_context_has_session();
   test_bitstream_state();
 

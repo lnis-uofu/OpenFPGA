@@ -66,7 +66,7 @@ synthesize
 read_design
 ~~~~~~~~~~~
 
-  Read a design directory (see :ref:`openfpga_design_directory`): read its constraints file with the command that a plugin names, synthesize its RTL as ``synthesize`` does (or read its netlist), and give its SDC to VPR. It answers as ``synthesize`` does, with ``design``, ``design_folder``, ``sdc`` and ``constraints_file``.
+  Read a design directory (see :ref:`openfpga_design_directory`): read its constraints file with the command that a plugin names, synthesize its RTL as ``synthesize`` does (or read its netlist), and give its SDC to VPR. The stage ``DESIGN`` is reached as soon as the design is read, also with ``--no_run`` or ``--no_read``, before its RTL is synthesized and its netlist is read as the circuit (``--check`` does not reach it); ``pack`` still needs the circuit. It answers as ``synthesize`` does, with ``design``, ``design_folder``, ``sdc`` and ``constraints_file``.
 
   .. option:: --file <path>
 
