@@ -565,9 +565,19 @@ static void test_design_stage() {
   CHECK(session.complete(OpenFpgaStage::DEVICE));
   CHECK(!session.can_run(OpenFpgaStage::PACKED));
   CHECK(session.complete(OpenFpgaStage::DESIGN));
-  /* Completing DESIGN drops the stages after it */
-  CHECK(reached_are(session, {OpenFpgaStage::DESIGN}));
-  CHECK(session.complete(OpenFpgaStage::DEVICE));
+  /* DESIGN and DEVICE are side by side: completing one keeps the other */
+  CHECK(reached_are(session, {OpenFpgaStage::DESIGN, OpenFpgaStage::DEVICE}));
+  CHECK(session.complete(OpenFpgaStage::PACKED));
+  CHECK(session.complete(OpenFpgaStage::PLACED));
+  CHECK(reached_are(session, {OpenFpgaStage::DESIGN, OpenFpgaStage::DEVICE,
+                              OpenFpgaStage::PACKED, OpenFpgaStage::PLACED}));
+
+  /* A change of the design drops packing and what follows, and keeps the
+   * device */
+  session.fail(OpenFpgaStage::DESIGN);
+  CHECK(reached_are(session, {OpenFpgaStage::DEVICE}));
+  CHECK(!session.can_run(OpenFpgaStage::PACKED));
+  CHECK(session.complete(OpenFpgaStage::DESIGN));
   CHECK(session.complete(OpenFpgaStage::PACKED));
   CHECK(reached_are(session, {OpenFpgaStage::DESIGN, OpenFpgaStage::DEVICE,
                               OpenFpgaStage::PACKED}));
@@ -587,11 +597,14 @@ static void test_design_stage() {
   CHECK(session.read_input(OpenFpgaInput::CIRCUIT));
   CHECK(session.reached_stages().empty());
 
-  /* Every stage comes after DESIGN, and DEVICE comes after it too */
+  /* Every stage but DEVICE comes after DESIGN, and every stage but DESIGN
+   * comes after DEVICE */
   for (const OpenFpgaStage& stage : all_stages) {
-    CHECK(openfpga::stage_follows(stage, OpenFpgaStage::DESIGN));
+    CHECK(openfpga::stage_follows(stage, OpenFpgaStage::DESIGN) ==
+          (OpenFpgaStage::DEVICE != stage));
+    CHECK(openfpga::stage_follows(stage, OpenFpgaStage::DEVICE) ==
+          (OpenFpgaStage::DESIGN != stage));
   }
-  CHECK(!openfpga::stage_follows(OpenFpgaStage::DESIGN, OpenFpgaStage::DEVICE));
   CHECK(openfpga::to_string(OpenFpgaStage::DESIGN) == "DESIGN");
 }
 
