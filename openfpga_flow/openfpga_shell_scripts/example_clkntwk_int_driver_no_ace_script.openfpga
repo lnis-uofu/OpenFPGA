@@ -5,7 +5,7 @@ vpr ${VPR_ARCH_FILE} ${VPR_TESTBENCH_BLIF} \
   --clock_modeling ideal \
   --device ${OPENFPGA_VPR_DEVICE_LAYOUT} \
   --route_chan_width ${OPENFPGA_VPR_ROUTE_CHAN_WIDTH} \
-  --read_vpr_constraints ${OPENFPGA_VPR_CONSTRAINT_FILE}
+  --read_vpr_constraints ${OPENFPGA_VPR_CONSTRAINT_FILE} ${OPENFPGA_VPR_EXTRA_OPTIONS}
 
 # Read OpenFPGA architecture definition
 read_openfpga_arch -f ${OPENFPGA_ARCH_FILE}
