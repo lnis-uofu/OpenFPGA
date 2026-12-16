@@ -40,7 +40,7 @@ std::string& sdc_command() {
 }
 
 const std::vector<std::string> SOURCE_SUFFIXES = {".v", ".sv", ".vh"};
-const size_t MAX_SOURCE_FILES = 20;
+const size_t MAX_SOURCE_FILES = 50;
 const uintmax_t MAX_SOURCE_BYTES = 1024 * 1024;
 
 /* The script of a device with no script of its own: LUT mapping with ABC, as
