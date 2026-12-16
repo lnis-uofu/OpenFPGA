@@ -83,7 +83,7 @@ Rules
 - every path of the manifest is relative, stays inside the design directory (no ``..``, no absolute path, no link that leaves it) and exists
 - a design has RTL or a netlist. A design with RTL is synthesized, even when it has a netlist: a netlist is read only when it is asked for by its label (``--netlist``), or when the design has no RTL (its first netlist)
 - a source file takes no file from outside the design directory: an `` `include`` or a ``$readmemh``/``$readmemb`` of a name that is absolute, starts with ``~`` or has ``..`` is refused
-- at most 20 RTL files, of 1 MiB each at most
+- at most 50 RTL files, of 1 MiB each at most
 - the defines, include folders and read options are made of characters that a Yosys script takes
 
 What read_design does
