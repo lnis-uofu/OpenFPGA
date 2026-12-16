@@ -8,7 +8,6 @@
 #include "command_exit_codes.h"
 #include "read_blif.h"
 #include "read_circuit.h"
-#include "read_interchange_netlist.h"
 #include "read_xml_arch_file.h"
 #include "vtr_path.h"
 
@@ -59,13 +58,10 @@ std::vector<std::string> read_blif_clock_info(const char* arch_fname,
       atom_ntlist =
         read_blif(circuit_format, blif_fname, logical_models, verbose ? 1 : 0);
       break;
-    case e_circuit_format::FPGA_INTERCHANGE:
-      atom_ntlist = read_interchange_netlist(blif_fname, arch, verbose ? 1 : 0);
-      break;
     default:
       VPR_FATAL_ERROR(VPR_ERROR_ATOM_NETLIST,
                       "Unable to identify circuit file format for '%s'. "
-                      "Expect [blif|eblif|fpga-interchange]!\n",
+                      "Expect [blif|eblif]!\n",
                       blif_fname);
       break;
   }

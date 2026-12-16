@@ -394,6 +394,16 @@ jobs:
         run: |
           tree build
 
+      # MinGW keeps DWARF debug sections inside the executable, where they count
+      # towards the PE image size. With -g3 and Yosys linked in, the debug
+      # openfpga.exe exceeds the ~2 GB image size Windows can load ("Exec format
+      # error"). Drop the debug sections; the code is still the -O0 debug build.
+      - name: Strip debug info
+        shell: msys2 {0}
+        run: |
+          strip --strip-debug ./build/openfpga/openfpga.exe
+          ls -l ./build/openfpga/openfpga.exe
+
       - name: Check DLL linkg
         shell: msys2 {0}
         run: |
