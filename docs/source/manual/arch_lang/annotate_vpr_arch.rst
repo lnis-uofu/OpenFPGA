@@ -352,4 +352,62 @@ The ``circuit_model_name`` should match the given name of a ``circuit_model`` de
 .. note::
   Be careful in using ``physical_pb_type_index_factor``, ``physical_pb_type_index_offset`` and ``physical_mode_pin_rotate_offset``! Try to avoid using them unless for highly complex configuration blocks with very deep hierarchy. 
 
+.. _annotate_vpr_arch_pb_port_annotation:
+
+Ports of Non-primitive pb_types in Operating Modes
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``<pb_type_annotations>`` binds the primitive ``pb_types`` of an operating mode to the physical mode.
+Repack then knows where each net starts and ends in the physical mode, but not the path in between.
+The optional section ``<pb_port_annotations>``, a child of ``<openfpga_architecture>``, maps ports of non-primitive ``pb_types`` in an operating mode to ports of ``pb_types`` in the physical mode.
+
+.. note:: This section is read and written by OpenFPGA but not used yet. Checking the mapping against the VPR architecture and using it in repack will follow.
+
+.. code-block:: xml
+
+  <pb_port_annotations>
+    <port name="<operating pb_type path>.<port>[<lsb>:<msb>]"
+          physical_mode_port="<physical pb_type path>.<port>[<lsb>:<msb>]"/>
+  </pb_port_annotations>
+
+.. option:: <port name="<string>" physical_mode_port="<string>"/>
+
+  Map pins of a port of a ``pb_type`` instance in an operating mode to pins of a port of a ``pb_type`` instance in the physical mode.
+
+  - ``name="<string>"`` the port in the operating mode, with the full path of its ``pb_type`` instance.
+
+  - ``physical_mode_port="<string>"`` the port in the physical mode, with the full path of its ``pb_type`` instance.
+
+  A path follows the syntax of ``<pb_type_annotations>``, ``pb_type[mode].pb_type[mode]...pb_type``, extended with an instance index: ``pb_type[index][mode]``.
+
+  - The index is required when the ``pb_type`` has ``num_pb`` > 1. The index comes before the mode.
+  - The last ``pb_type`` of a path, which owns the port, takes only the index.
+  - Each instance needs its own ``<port>`` line. There is no implicit expansion, and no index factor or offset.
+  - The pin range ``[<lsb>:<msb>]`` is optional. Without it, the whole port is mapped. Both sides must have the same number of pins, which are mapped in ascending order. A range written as ``[<msb>:<lsb>]`` is rejected.
+  - Both ports belong to non-primitive ``pb_types`` below the root. Primitive ports are bound by ``<pb_type_annotations>``.
+  - The path of ``name`` goes through an operating mode, and the path of ``physical_mode_port`` goes through physical modes only.
+  - A pin in an operating mode can be mapped only once. Several operating pins, for example from different operating modes, may be mapped to the same physical pin.
+
+  Once repack uses this section: if VPR routes a net through a mapped pin, repack routes that net through the pin it is mapped to, and the sinks that VPR reached through the mapped pin are reached through that pin in the physical mode.
+  Nothing else is enforced: mapped pins that VPR did not use, and pins without a mapping, are routed freely by repack.
+
+For example, the ``mult_32`` block of ``k4_frac_N4_tileable_adder_chain_mem1K_frac_dsp32_busmux_40nm.xml`` has a physical mode ``mult_32x32``, with one ``mult_32x32_slice`` whose ports ``A_cfg`` and ``B_cfg`` are 32 bits wide.
+In the operating mode ``two_divisible_mult_16x16``, each of the two ``divisible_mult_16x16`` instances has a mode ``two_mult_8x8`` with two ``mult_8x8_slice`` instances, whose ``A_cfg`` and ``B_cfg`` are 8 bits wide.
+Each operating slice maps to eight bits of the physical ``A_cfg``:
+
+.. code-block:: xml
+
+  <pb_port_annotations>
+    <port name="mult_32[two_divisible_mult_16x16].divisible_mult_16x16[0][two_mult_8x8].mult_8x8_slice[0].A_cfg"
+          physical_mode_port="mult_32[mult_32x32].mult_32x32_slice.A_cfg[0:7]"/>
+    <port name="mult_32[two_divisible_mult_16x16].divisible_mult_16x16[0][two_mult_8x8].mult_8x8_slice[1].A_cfg"
+          physical_mode_port="mult_32[mult_32x32].mult_32x32_slice.A_cfg[8:15]"/>
+    <port name="mult_32[two_divisible_mult_16x16].divisible_mult_16x16[1][two_mult_8x8].mult_8x8_slice[0].A_cfg"
+          physical_mode_port="mult_32[mult_32x32].mult_32x32_slice.A_cfg[16:23]"/>
+    <port name="mult_32[two_divisible_mult_16x16].divisible_mult_16x16[1][two_mult_8x8].mult_8x8_slice[1].A_cfg"
+          physical_mode_port="mult_32[mult_32x32].mult_32x32_slice.A_cfg[24:31]"/>
+  </pb_port_annotations>
+
+``B_cfg`` is mapped the same way, and so is the ``mult_16x16_slice`` of mode ``mult_16x16`` (16 bits per instance).
+
 
