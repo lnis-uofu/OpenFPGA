@@ -190,7 +190,7 @@ int OpenfpgaShell::start(int argc, char** argv) {
       session_log_mode = start_cmd_context.option_value(start_cmd, opt_log_mode);
     }
     /* Initialize logging mode */
-    if (!setup_vtr_logging(session_log_file, session_log_mode)) {
+    if (!openfpga::setup_logging(session_log_file, session_log_mode)) {
       return 1;
     }
     VTR_LOG("Initialized logging (file='%s', mode='%s')\n",

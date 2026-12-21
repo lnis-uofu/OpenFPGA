@@ -6,7 +6,7 @@
 
 namespace openfpga {
 
-bool setup_vtr_logging(const std::string& log_file, const std::string& log_mode) {
+bool setup_logging(const std::string& log_file, const std::string& log_mode) {
     // If no log_file is specified, keep default stdout-only behavior
     if (log_file.empty()) {
         vtr::set_log_file(nullptr);

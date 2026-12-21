@@ -12,7 +12,7 @@ namespace openfpga {
  *                 - "file": Redirects stdout to log_file (console silent).
  * @return true if logging was configured successfully, false otherwise.
  */
-bool setup_vtr_logging(const std::string& log_file, const std::string& log_mode);
+bool setup_logging(const std::string& log_file, const std::string& log_mode);
 
 } // namespace openfpga
 
