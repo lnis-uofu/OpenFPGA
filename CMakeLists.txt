@@ -72,6 +72,7 @@ option(OPENFPGA_WITH_YOSYS "Enable building Yosys" ON)
 option(OPENFPGA_WITH_TEST "Enable testing build for codebase. Once enabled, make test can be run" ON)
 option(OPENFPGA_WITH_VERSION "Enable version always-up-to-date when building codebase. Disable only when you do not care an accurate version number" ON)
 option(OPENFPGA_WITH_SWIG "Enable SWIG interface when building codebase. Disable when you do not need high-level interfaces, such as Tcl/Python" ON)
+option(OPENFPGA_SWIG_PYTHON "Enable Python module (requires OPENFPGA_WITH_SWIG)" OFF)
 option(OPENFPGA_ENABLE_STRICT_COMPILE "Specifies whether compiler warnings should be treated as errors (e.g. -Werror)" OFF)
 option(OPENFPGA_UPDATE_UNIQUE_BLOCK_CAPN "Specifies whether to update capn'proto files required by unique block. Recommend only after any modification on  unique block parsers and data structures" OFF)
 ## Installer options
@@ -188,7 +189,6 @@ set(YOSYS_SV_UHDM_PLUGIN OFF CACHE BOOL "Enable building and installing Yosys Sy
 set(YOSYS_F4PGA_PLUGINS OFF CACHE BOOL "Enable building and installing Yosys SystemVerilog and UHDM plugins")
 set(VTR_ENABLE_VERSION ${OPENFPGA_WITH_VERSION} CACHE BOOL "Enable version always-up-to-date when building codebase. Disable only when you do not care an accurate version number")
 set(WITH_PARMYS OFF CACHE BOOL "Enable Yosys as elaborator and parmys-plugin as partial mapper")
-set(VPR_ENABLE_INTERCHANGE ON CACHE BOOL "Enable FPGA interchange")
 set(VPR_USE_SERVER OFF CACHE BOOL "Specify whether vpr enables the server mode")
 # TODO: OpenFPGA and VPR has different requirements on no-warning build, e.g., on OS and compiler versions
 #set(VTR_ENABLE_STRICT_COMPILE ${OPENFPGA_ENABLE_STRICT_COMPILE} CACHE BOOL "Specifies whether compiler warnings should be treated as errors (e.g. -Werror)")
@@ -242,6 +242,15 @@ if (OPENFPGA_WITH_SWIG)
     message(WARNING "Using SWIG >= ${SWIG_VERSION} -flatstaticmethod flag for python")
   endif()
   include(UseSWIG)
+
+#Find Python, required to build the Python module
+  if (OPENFPGA_SWIG_PYTHON)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter Development.Module)
+    message(STATUS "Python3_EXECUTABLE: ${Python3_EXECUTABLE}")
+    message(STATUS "Python3_INCLUDE_DIRS: ${Python3_INCLUDE_DIRS}")
+  endif()
+elseif (OPENFPGA_SWIG_PYTHON)
+  message(FATAL_ERROR "OPENFPGA_SWIG_PYTHON requires OPENFPGA_WITH_SWIG=ON")
 endif()
 
 #Compiler flag configuration checks
