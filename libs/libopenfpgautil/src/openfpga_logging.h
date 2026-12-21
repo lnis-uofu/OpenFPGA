@@ -14,5 +14,4 @@ namespace openfpga {
  */
 bool setup_logging(const std::string& log_file, const std::string& log_mode);
 
-} // namespace openfpga
-
+}  // namespace openfpga
