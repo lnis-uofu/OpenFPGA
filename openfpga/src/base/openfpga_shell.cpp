@@ -13,6 +13,7 @@
 #include "openfpga_setup_command.h"
 #include "openfpga_spice_command.h"
 #include "openfpga_title.h"
+#include "openfpga_logging.h"
 #include "openfpga_verilog_command.h"
 #include "output_capture.h"
 #ifdef OPENFPGA_INCLUDE_YOSYS_COMMAND
@@ -137,6 +138,17 @@ int OpenfpgaShell::start(int argc, char** argv) {
   start_cmd.set_option_require_value(opt_exec_mode, openfpga::OPT_STRING);
   start_cmd.set_option_short_name(opt_exec_mode, "x");
 
+  /* '--log_file', -l': launch the script mode */
+  openfpga::CommandOptionId opt_log_file =
+    start_cmd.add_option("log_file", false, "Specify the log file to which all the output messages are written. By default, it is disabled");
+  start_cmd.set_option_require_value(opt_log_file, openfpga::OPT_STRING);
+  start_cmd.set_option_short_name(opt_log_file, "l");
+
+  /* '--log_mode': launch the script mode */
+  openfpga::CommandOptionId opt_log_mode =
+    start_cmd.add_option("log_mode", false, "Specify the log mode. Can be [ file | both ]. Select to output only to log file or both terminal and log file. By default, both are selected.");
+  start_cmd.set_option_require_value(opt_log_mode, openfpga::OPT_STRING);
+
   /* '--batch_execution': execute the script in batch mode.
    * Will exit immediately when fatal errors occurred
    */
@@ -169,6 +181,21 @@ int OpenfpgaShell::start(int argc, char** argv) {
     openfpga::print_command_options(start_cmd);
   } else {
     /* Parse succeed. Branch on options */
+    std::string session_log_file = std::string("");
+    if (true == start_cmd_context.option_enable(start_cmd, opt_log_file)) {
+      session_log_file = start_cmd_context.option_value(start_cmd, opt_log_file);
+    }
+    std::string session_log_mode = std::string("both");
+    if (true == start_cmd_context.option_enable(start_cmd, opt_log_mode)) {
+      session_log_mode = start_cmd_context.option_value(start_cmd, opt_log_mode);
+    }
+    /* Initialize logging mode */
+    if (!setup_vtr_logging(session_log_file, session_log_mode)) {
+      return 1;
+    }
+    VTR_LOG("Initialized logging (file='%s', mode='%s')\n",
+            session_log_file.empty() ? "none" : session_log_file.c_str(),
+            session_log_mode.c_str());
     /* Show version */
     if (true == start_cmd_context.option_enable(start_cmd, opt_version)) {
       print_openfpga_version_info();
