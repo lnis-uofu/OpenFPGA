@@ -30,6 +30,14 @@ To launch OpenFPGA shell, users can choose two modes.
   - If in batch mode, OpenFPGA will abort immediately when fatal errors occurred.
   - If not in batch mode, OpenFPGA will enter interactive mode when fatal errors occurred.
 
+.. option:: --log_file or -l
+
+  Specify the log file where logging messages will be outputted to. By default, the log file is disabled.
+
+.. option:: --log_mode 
+
+  Can be [ ``file`` | ``both`` ]. Specify if the logging messages should be shown in log file only or in both terminal and log file. If not specified, ``both`` is assumed.
+
 .. option::	--version or -v
 
   Print version information of OpenFPGA
