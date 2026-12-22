@@ -1079,7 +1079,16 @@ def run_openfpga_shell():
 
     with open(args.top_module + "_run.openfpga", "w", encoding="utf-8") as archfile:
         archfile.write(tmpl.safe_substitute(path_variables))
-    command = [cad_tools["openfpga_shell_path"], "-batch", "-f", args.top_module + "_run.openfpga"]
+    command = [
+        cad_tools["openfpga_shell_path"],
+        "-batch",
+        "-f",
+        args.top_module + "_run.openfpga",
+        "-l",
+        "openfpga_run.log",
+        "--log_mode",
+        "both",
+    ]
     run_command("OpenFPGA Shell Run", "openfpgashell.log", command)
     ExecTime["VPREnd"] = time.time()
     extract_vpr_stats("openfpgashell.log")
