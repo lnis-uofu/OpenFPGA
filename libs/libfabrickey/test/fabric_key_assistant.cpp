@@ -15,6 +15,7 @@
 #include "format_arg.h"
 #include "read_xml_fabric_key.h"
 #include "write_xml_fabric_key.h"
+#include "openfpga_logging.h"
 
 /** @brief Checks to be done:
  * - Each alias of reference key can be found in the input key
@@ -206,6 +207,21 @@ int main(int argc, const char** argv) {
   openfpga::CommandOptionId opt_output = cmd.add_option(
     "output", true, "Specify the final fabric key file to be outputted");
   cmd.set_option_require_value(opt_output, openfpga::OPT_STRING);
+  /* '--log_file', -l': launch the script mode */
+  openfpga::CommandOptionId opt_log_file =
+    cmd.add_option("log_file", false,
+                         "Specify the log file to which all the output "
+                         "messages are written. By default, it is disabled");
+  cmd.set_option_require_value(opt_log_file, openfpga::OPT_STRING);
+  cmd.set_option_short_name(opt_log_file, "l");
+
+  /* '--log_mode': launch the script mode */
+  openfpga::CommandOptionId opt_log_mode = cmd.add_option(
+    "log_mode", false,
+    "Specify the log mode. Can be [ file | both ]. Select to output only to "
+    "log file or both terminal and log file. By default, both are selected.");
+  cmd.set_option_require_value(opt_log_mode, openfpga::OPT_STRING);
+
   openfpga::CommandOptionId opt_verbose =
     cmd.add_option("verbose", false, "Show verbose outputs");
   openfpga::CommandOptionId opt_help =
@@ -223,6 +239,24 @@ int main(int argc, const char** argv) {
     print_command_options(cmd);
     return openfpga::CMD_EXEC_FATAL_ERROR;
   } else {
+    /* Parse succeed. Branch on options */
+    std::string session_log_file = std::string("");
+    if (true == cmd_ctx.option_enable(cmd, opt_log_file)) {
+      session_log_file =
+        cmd_ctx.option_value(cmd, opt_log_file);
+    }
+    std::string session_log_mode = std::string("both");
+    if (true == cmd_ctx.option_enable(cmd, opt_log_mode)) {
+      session_log_mode =
+        cmd_ctx.option_value(cmd, opt_log_mode);
+    }
+    /* Initialize logging mode */
+    if (!openfpga::setup_logging(session_log_file, session_log_mode)) {
+      return openfpga::CMD_EXEC_FATAL_ERROR;
+    }
+    VTR_LOG("Initialized logging (file='%s', mode='%s')\n",
+            session_log_file.empty() ? "none" : session_log_file.c_str(),
+            session_log_mode.c_str());
     /* Let user to confirm selected options */
     print_command_context(cmd, cmd_ctx);
   }
