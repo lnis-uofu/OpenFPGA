@@ -13,9 +13,9 @@
 #include "command_exit_codes.h"
 #include "command_parser.h"
 #include "format_arg.h"
+#include "openfpga_logging.h"
 #include "read_xml_fabric_key.h"
 #include "write_xml_fabric_key.h"
-#include "openfpga_logging.h"
 
 /** @brief Checks to be done:
  * - Each alias of reference key can be found in the input key
@@ -210,8 +210,8 @@ int main(int argc, const char** argv) {
   /* '--log_file', -l': launch the script mode */
   openfpga::CommandOptionId opt_log_file =
     cmd.add_option("log_file", false,
-                         "Specify the log file to which all the output "
-                         "messages are written. By default, it is disabled");
+                   "Specify the log file to which all the output "
+                   "messages are written. By default, it is disabled");
   cmd.set_option_require_value(opt_log_file, openfpga::OPT_STRING);
   cmd.set_option_short_name(opt_log_file, "l");
 
@@ -242,13 +242,11 @@ int main(int argc, const char** argv) {
     /* Parse succeed. Branch on options */
     std::string session_log_file = std::string("");
     if (true == cmd_ctx.option_enable(cmd, opt_log_file)) {
-      session_log_file =
-        cmd_ctx.option_value(cmd, opt_log_file);
+      session_log_file = cmd_ctx.option_value(cmd, opt_log_file);
     }
     std::string session_log_mode = std::string("both");
     if (true == cmd_ctx.option_enable(cmd, opt_log_mode)) {
-      session_log_mode =
-        cmd_ctx.option_value(cmd, opt_log_mode);
+      session_log_mode = cmd_ctx.option_value(cmd, opt_log_mode);
     }
     /* Initialize logging mode */
     if (!openfpga::setup_logging(session_log_file, session_log_mode)) {
