@@ -7,6 +7,7 @@
 #include "arch_direct.h"
 #include "circuit_library.h"
 #include "config_protocol.h"
+#include "pb_port_annotation.h"
 #include "pb_type_annotation.h"
 #include "technology_library.h"
 #include "tile_annotation.h"
@@ -61,6 +62,11 @@ struct Arch {
    * Bind from physical to circuit model
    */
   std::vector<PbTypeAnnotation> pb_type_annotations;
+
+  /* Pin mapping from ports of pb_type instances in operating modes
+   * to ports of pb_type instances in the physical mode
+   */
+  std::vector<PbPortAnnotation> pb_port_annotations;
 };
 
 }  // namespace openfpga
