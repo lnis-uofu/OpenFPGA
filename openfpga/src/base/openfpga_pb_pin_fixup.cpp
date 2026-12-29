@@ -248,9 +248,14 @@ static int update_cluster_pin_with_post_routing_results(
     }
 
     /* Find the net mapped to this pin in routing results */
+    /* The grid coordinate is the root of the tile. A tile which is wider or
+     * taller than 1x1 has the routing resource node of each pin at the offset
+     * of that pin from the root
+     */
     const RRNodeId& rr_node = device_ctx.rr_graph.node_lookup().find_node(
-      layer, grid_coord.x(), grid_coord.y(), rr_node_type, physical_pin,
-      pin_side);
+      layer, grid_coord.x() + physical_tile->pin_width_offset[physical_pin],
+      grid_coord.y() + physical_tile->pin_height_offset[physical_pin],
+      rr_node_type, physical_pin, pin_side);
     if (false == device_ctx.rr_graph.valid_node(rr_node)) {
       continue;
     }
