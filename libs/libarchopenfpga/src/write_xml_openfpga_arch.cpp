@@ -15,6 +15,7 @@
 #include "write_xml_circuit_library.h"
 #include "write_xml_config_protocol.h"
 #include "write_xml_openfpga_arch.h"
+#include "write_xml_pb_port_annotation.h"
 #include "write_xml_pb_type_annotation.h"
 #include "write_xml_routing_circuit.h"
 #include "write_xml_simulation_setting.h"
@@ -73,6 +74,10 @@ void write_xml_openfpga_arch(const char* fname,
   /* Write the pb_type annotations */
   openfpga::write_xml_pb_type_annotations(fp, fname,
                                           openfpga_arch.pb_type_annotations);
+
+  /* Write the pb_port annotations */
+  openfpga::write_xml_pb_port_annotations(fp, fname,
+                                          openfpga_arch.pb_port_annotations);
 
   fp << "</openfpga_architecture>"
      << "\n";
