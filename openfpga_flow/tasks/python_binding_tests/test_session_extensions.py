@@ -73,7 +73,7 @@ def test_a_checkpoint_keeps_the_attachments(openfpga_module, golden, work):  # n
     assert "extra" not in manifest
     restored = openfpga_module.Session.restore(checkpoint)
     assert restored.attachments() == {"myplugin.data": {"device": "k6"}}
-    assert restored.state().reached == ["DEVICE", "PACKED"]
+    assert restored.state().reached == ["DESIGN", "DEVICE", "PACKED"]
 
 
 # Options -------------------------------------------------------------------------------
@@ -110,9 +110,13 @@ def test_a_subclass_saves_and_restores_its_own_state(
     assert isinstance(restored, subclass.Recording)
     assert restored.note == {"kept": 42}
     assert restored.hooks() == [("inputs", True), ("extra", True, True)]
-    assert restored.state().reached == ["DEVICE", "PACKED"]
+    assert restored.state().reached == ["DESIGN", "DEVICE", "PACKED"]
     # The base class reads the checkpoint too: what it does not know is left out
-    assert openfpga_module.Session.restore(checkpoint).state().reached == ["DEVICE", "PACKED"]
+    assert openfpga_module.Session.restore(checkpoint).state().reached == [
+        "DESIGN",
+        "DEVICE",
+        "PACKED",
+    ]
 
 
 def test_a_worker_runs_a_subclass(openfpga_module, subclass, golden, tmp_path):  # noqa: F811
@@ -145,12 +149,12 @@ def test_the_class_of_a_worker_from_the_environment_and_on_restore(
     with openfpga_module.RemoteSession.restore(checkpoint, cwd=work[0] / "w") as remote:
         assert remote.session_class == SUBCLASS
         assert remote.hooks() == [("inputs", True), ("extra", True, True)]
-        assert remote.state().reached == ["DEVICE", "PACKED"]
+        assert remote.state().reached == ["DESIGN", "DEVICE", "PACKED"]
     monkeypatch.delenv("OPENFPGA_SESSION_CLASS")
     with openfpga_module.RemoteSession.restore(
         checkpoint, cwd=work[0] / "x", session_class="openfpga:Session"
     ) as remote:
-        assert remote.state().reached == ["DEVICE", "PACKED"]
+        assert remote.state().reached == ["DESIGN", "DEVICE", "PACKED"]
         with pytest.raises(AttributeError):
             remote.hooks()
 

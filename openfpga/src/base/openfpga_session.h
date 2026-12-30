@@ -25,15 +25,21 @@ enum class OpenFpgaInput : int {
  * Stages of an OpenFPGA flow.
  * They form a tree, not a line:
  *
- *   UNINIT - DEVICE - PACKED - PLACED - ROUTED -+- ANALYZED
- *                                               |
- *                                               +- REPACKED - BITSTREAM
+ *   UNINIT -+- DESIGN -+- PACKED - PLACED - ROUTED -+- ANALYZED
+ *           |          |                            |
+ *           +- DEVICE -+                            +- REPACKED
+ *                                                      - BITSTREAM
  *
- * The stage before another one in the tree is the one it requires
+ * The stage before another one in the tree is the one it requires.
+ * DESIGN and DEVICE are side by side: the device is made from the
+ * architectures alone, and the netlist is read without the device. PACKED
+ * needs both. Dropping a stage drops every stage after it in the tree:
+ * dropping DESIGN drops PACKED and the later stages, and keeps DEVICE
  *******************************************************************/
 enum class OpenFpgaStage : int {
   UNINIT = 0, /* Nothing done yet */
-  DEVICE,     /* Inputs read, device created */
+  DESIGN,     /* Circuit read: VPR has its netlist and its top module */
+  DEVICE,     /* Architectures read, device created */
   PACKED,
   PLACED,
   ROUTED,
@@ -42,9 +48,15 @@ enum class OpenFpgaStage : int {
   BITSTREAM
 };
 
-/* The stage that a stage requires: its parent in the tree of stages. UNINIT
- * for UNINIT and DEVICE */
+/* The stage that a stage requires to run: its parent in the tree of stages.
+ * UNINIT for UNINIT, DESIGN and DEVICE. PACKED has two parents, DEVICE and
+ * DESIGN: this gives DEVICE */
 OpenFpgaStage required_stage(const OpenFpgaStage& stage);
+
+/* Return true if a stage is the other one, or comes after it in the tree:
+ * dropping the other one drops it. PACKED comes after both DESIGN and
+ * DEVICE; DESIGN and DEVICE do not come after each other */
+bool stage_follows(const OpenFpgaStage& stage, const OpenFpgaStage& other);
 
 /* Name of an input or a stage, to be used in messages */
 std::string to_string(const OpenFpgaInput& input);
@@ -108,7 +120,10 @@ struct SessionConstraints {
  *   been read. Reading an input again drops the results of all the
  *   stages. Reading the VPR architecture again also drops the circuit,
  *   which was read against the previous one
- * - DEVICE can only be run once all the inputs have been read
+ * - DESIGN is reached when the circuit is read: VPR read its netlist. It
+ *   is dropped, with every stage, when an input is read again or dropped
+ * - DEVICE can only be run once both architectures have been read
+ * - PACKED needs DEVICE and DESIGN
  * - Any other stage can only be run once the stage it requires is valid
  * - Running a stage invalidates the results of all the stages that
  *   depend on it, i.e., the ones after it in the tree. The stages on the
@@ -234,6 +249,11 @@ class OpenFpgaSession {
   /* Mark a stage as done. Return false, and leave the session untouched, if
    * the stage cannot be run now */
   bool complete(const OpenFpgaStage& stage);
+  /* A design directory was read and its circuit is not read yet (RTL that
+   * is still to be synthesized): reach DESIGN without a netlist. PACKED and
+   * the stages after it still need the circuit. Any input read drops it, as
+   * it drops every stage; reading the circuit reaches DESIGN as usual */
+  void load_design();
   /* Mark a stage as failed: it is dropped, with the stages that depend on it.
    * The message says why. The failure is remembered until the stage is run
    * again, or until it is dropped for another reason (an option or an input

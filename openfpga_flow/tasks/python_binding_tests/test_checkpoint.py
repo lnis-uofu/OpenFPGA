@@ -53,7 +53,7 @@ def test_the_state_follows_the_flow(openfpga_module, golden, work):
 
     session = start(openfpga_module, golden)
     state = session.state()
-    assert state.reached == ["DEVICE"]
+    assert state.reached == ["DESIGN", "DEVICE"]
     assert state.inputs.vpr_arch == openfpga_module.VprArchInput(
         str(golden.vpr_arch), golden.layout
     )
@@ -70,7 +70,7 @@ def test_the_state_follows_the_flow(openfpga_module, golden, work):
         for path in filter(None, files):
             assert Path(path).is_file() and Path(path).parent == run
     session.analysis()
-    assert session.state().reached == ["DEVICE", "PACKED", "PLACED", "ROUTED", "ANALYZED"]
+    assert session.state().reached == ["DESIGN", "DEVICE", "PACKED", "PLACED", "ROUTED", "ANALYZED"]
 
 
 def test_the_state_drops_what_an_option_changed(openfpga_module, golden, work):
@@ -78,7 +78,7 @@ def test_the_state_drops_what_an_option_changed(openfpga_module, golden, work):
     session.run_flow()
     session.options["place.seed"] = 3
     state = session.state()
-    assert state.reached == ["DEVICE", "PACKED"]
+    assert state.reached == ["DESIGN", "DEVICE", "PACKED"]
     assert state.results.placement is None and state.results.routing is None
 
 
@@ -133,7 +133,7 @@ def test_a_checkpoint_has_the_stages_the_options_and_the_files(openfpga_module, 
     session.place()
     assert session.checkpoint(checkpoint) == str(checkpoint)
     manifest = json.loads((checkpoint / "checkpoint.json").read_text())
-    assert manifest["stages"] == ["DEVICE", "PACKED", "PLACED"]
+    assert manifest["stages"] == ["DESIGN", "DEVICE", "PACKED", "PLACED"]
     assert sorted(manifest["results"]) == ["packing", "placement"]
     assert sorted(p.name for p in checkpoint.iterdir()) == [
         "checkpoint.json",
@@ -168,7 +168,7 @@ def test_a_new_checkpoint_replaces_the_old_one(openfpga_module, golden, work):
     session.checkpoint(checkpoint)
     assert not (checkpoint / f"{golden.name}.route").exists()
     manifest = json.loads((checkpoint / "checkpoint.json").read_text())
-    assert manifest["stages"] == ["DEVICE", "PACKED", "PLACED"]
+    assert manifest["stages"] == ["DESIGN", "DEVICE", "PACKED", "PLACED"]
 
 
 def test_a_checkpoint_after_each_stage(openfpga_module, golden, work):
@@ -302,7 +302,7 @@ def test_a_session_is_restored_in_another_process(openfpga_module, golden, work)
     )
     assert result.returncode == 0, result.stderr[-2000:]
     answer = json.loads(result.stdout[result.stdout.rindex('{"reached"') :])
-    assert answer["reached"] == ["DEVICE", "PACKED", "PLACED"]
+    assert answer["reached"] == ["DESIGN", "DEVICE", "PACKED", "PLACED"]
     assert analysis_numbers(answer["log"]) == wanted
     assert without_header(other / f"{golden.name}.route") == wanted_route
 
