@@ -361,7 +361,7 @@ Ports of Non-primitive pb_types in Operating Modes
 Repack then knows where each net starts and ends in the physical mode, but not the path in between.
 The optional section ``<pb_port_annotations>``, a child of ``<openfpga_architecture>``, maps ports of non-primitive ``pb_types`` in an operating mode to ports of ``pb_types`` in the physical mode.
 
-.. note:: This section is read and written by OpenFPGA but not used yet. Checking the mapping against the VPR architecture and using it in repack will follow.
+.. note:: The command ``link_openfpga_arch`` checks the mapping against the VPR architecture, and fails if a line breaks a rule below. The mapping is not used in repack yet.
 
 .. code-block:: xml
 
@@ -384,7 +384,10 @@ The optional section ``<pb_port_annotations>``, a child of ``<openfpga_architect
   - The last ``pb_type`` of a path, which owns the port, takes only the index.
   - Each instance needs its own ``<port>`` line. There is no implicit expansion, and no index factor or offset.
   - The pin range ``[<lsb>:<msb>]`` is optional. Without it, the whole port is mapped. Both sides must have the same number of pins, which are mapped in ascending order. A range written as ``[<msb>:<lsb>]`` is rejected.
+  - The mode of a ``pb_type`` can be left out only when the ``pb_type`` has a single mode.
+  - Both paths start from the same root ``pb_type``. When several root ``pb_types`` can be placed on the same physical tile, each one needs its own lines.
   - Both ports belong to non-primitive ``pb_types`` below the root. Primitive ports are bound by ``<pb_type_annotations>``.
+  - The two ports may have different directions, *e.g.*, an input of an operating ``pb_type`` may be mapped to the output of a ``pb_type`` which has only multiplexers in the physical mode.
   - The path of ``name`` goes through an operating mode, and the path of ``physical_mode_port`` goes through physical modes only.
   - A pin in an operating mode can be mapped only once. Several operating pins, for example from different operating modes, may be mapped to the same physical pin.
 

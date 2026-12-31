@@ -88,6 +88,10 @@ class VprDeviceAnnotation {
                               t_port* physical_pb_port) const;
   t_pb_graph_pin* physical_pb_graph_pin(
     const t_pb_graph_pin* pb_graph_pin) const;
+  /* Get the physical pin that <pb_port_annotations> binds to a pin of a
+   * non-primitive pb_type in an operating mode; nullptr if there is none */
+  t_pb_graph_pin* annotated_physical_pb_graph_pin(
+    const t_pb_graph_pin* pb_graph_pin) const;
   CircuitModelId rr_switch_circuit_model(const RRSwitchId& rr_switch) const;
   CircuitModelId rr_segment_circuit_model(const RRSegmentId& rr_segment) const;
   ArchDirectId direct_annotation(const size_t& direct) const;
@@ -142,6 +146,9 @@ class VprDeviceAnnotation {
                                          const int& offset);
   void add_physical_pb_graph_pin(const t_pb_graph_pin* operating_pb_graph_pin,
                                  t_pb_graph_pin* physical_pb_graph_pin);
+  void add_annotated_physical_pb_graph_pin(
+    const t_pb_graph_pin* operating_pb_graph_pin,
+    t_pb_graph_pin* physical_pb_graph_pin);
   void add_rr_switch_circuit_model(const RRSwitchId& rr_switch,
                                    const CircuitModelId& circuit_model);
   void add_rr_segment_circuit_model(const RRSegmentId& rr_segment,
@@ -245,6 +252,12 @@ class VprDeviceAnnotation {
 
   /* Pair a pb_graph_pin to a physical pb_graph_pin */
   std::map<const t_pb_graph_pin*, t_pb_graph_pin*> physical_pb_graph_pins_;
+
+  /* Pair a pb_graph_pin of a non-primitive pb_type in an operating mode to a
+   * physical pb_graph_pin, as given by <pb_port_annotations>. This is apart
+   * from physical_pb_graph_pins_, where a pin is always a primitive pin */
+  std::map<const t_pb_graph_pin*, t_pb_graph_pin*>
+    annotated_physical_pb_graph_pins_;
 
   /* Pair a Routing Resource Switch (rr_switch) to a circuit model */
   std::map<RRSwitchId, CircuitModelId> rr_switch_circuit_models_;
