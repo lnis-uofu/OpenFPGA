@@ -112,6 +112,16 @@ The source is the physical equivalent (``LB_SOURCE``) of the operating primitive
 Sinks are found by walking the ``pb_route`` until a primitive input or a root output is reached.
 Primitive outputs that drive nothing inside the cluster are skipped with a warning, because an empty sink list indicates an inconsistent ``pb_route``.
 
+Annotated pins
+^^^^^^^^^^^^^^
+
+A primitive pin has a physical image, but the pins between two primitives, or between a root pin and a primitive, have none by default, and the router finds its own path.
+``<pb_port_annotations>`` (see :ref:`annotate_vpr_arch_pb_port_annotation`) binds some of these pins to physical pins; ``annotate_pb_port_annotations`` stores the pairs in ``VprDeviceAnnotation::annotated_physical_pb_graph_pin``.
+While walking the ``pb_route``, repack records the annotated pins on the way to each sink. Their physical pins become the *waypoints* of the sink: the route to the sink must go through them, in this order.
+If a sink fails because the other sinks of its net took the nodes it needs, the net is routed again with this sink first (``route_net_sinks``). Within one sink, the parts between waypoints are routed in order and never revised, so a path that only exists when an early part makes a detour is not found.
+If two nets of a block need the same physical pin, repack fails and names both operating pins.
+A path found by ``rec_direct_search_sink_pb_graph_pins`` has no waypoints, because it is direct in every mode.
+
 Sink-to-atom-pin matching
 ^^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -124,6 +134,7 @@ The router
 
 - The outer loop runs up to ``max_iterations``; ``pres_con_fac_`` grows by ``pres_fac_mult`` each iteration.
 - For each net, each source and each sink: seed the priority queue from the existing route tree, expand with Dijkstra until the sink is reached, then commit the tree.
+- A sink with waypoints is routed in parts: from the source to the first waypoint, and so on to the sink. The search of each part is seeded only from the part of the route tree at and below the previous waypoint, and cannot use the rest of the tree. Otherwise the sink could be reached from above a waypoint. After routing, ``check_sink_waypoints`` checks every route again.
 - Node cost is ``(intrinsic + edge intrinsic + hist_fac * history)``, multiplied by a congestion factor when over capacity and by a fanout factor that favours high-fanout nodes for high-fanout nets.
 - ``set_physical_pb_modes`` pins every node to its physical mode, so ``expand_node`` never explores a non-physical mode. The fallback that retries with all modes (``expand_all_modes``) is commented out for repack on purpose: the graph has no non-physical edges. ``expand_node_all_modes`` is therefore not exercised by repack.
 - A mode conflict at commit time (two edges selecting different modes of the same pb_graph_node) fails the route.
@@ -174,7 +185,7 @@ Operating modes need not be a subset of the physical mode
 
 Repack only requires that pb_types can be matched between the operating and physical modes; it does *not* require that every operating interconnect exists in the physical mode. Interconnect is rerouted on the physical graph.
 
-The one exception is bus-based multiplexers. The user manual (:ref:`openfpga_bitstream_commands`) requires the operating modes to keep the same bus-based muxes as the physical mode, with the same names and input-set order, and forbids simplifying one into a ``<direct>``. Names are the link between the two modes, and repack follows VPR's input-set choice on each (see "Bus-based muxes" above).
+There are two exceptions. Annotated pins are followed (see "Annotated pins" above). The other one is bus-based multiplexers. The user manual (:ref:`openfpga_bitstream_commands`) requires the operating modes to keep the same bus-based muxes as the physical mode, with the same names and input-set order, and forbids simplifying one into a ``<direct>``. Names are the link between the two modes, and repack follows VPR's input-set choice on each (see "Bus-based muxes" above).
 
 Rationale:
 
