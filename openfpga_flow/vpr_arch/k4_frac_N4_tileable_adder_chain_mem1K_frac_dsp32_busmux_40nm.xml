@@ -2,7 +2,7 @@
 <!-- Bus-based mux architecture:
        - Perimeter pins give the multi-height memory/DSP tiles routing access.
        - a2a_swap feeds either operand to A_cfg. a2a favors A_cfg (10 ps) over
-         B_cfg (1 ns), so the repacker must keep VPR's timing-driven choice. -->
+         B_cfg (1 ns). Repack may choose the other one when both can be used. -->
 <!-- 
   Flagship Heterogeneous Architecture (No Carry Chains) for VTR 7.0.
 

@@ -23,6 +23,15 @@ namespace openfpga {
  * shows the conflict */
 constexpr float BUS_MUX_OTHER_SET_COST = 500.;
 
+/* Maximum number of iterations for a block where the bits of a bus-based mux
+ * used different input sets. More are needed than for congestion alone, because
+ * input sets are tried one after another */
+constexpr int BUS_MUX_MAX_ITERATIONS = 200;
+
+/* The present congestion factor grows in each iteration. Keep it in the range
+ * of a float */
+constexpr float MAX_PRES_CON_FAC = 1e15;
+
 bool LbRouter::t_bus_mux::has_conflict() const {
   return 1 < std::count_if(set_occ.begin(), set_occ.end(),
                            [](const int& occ) { return 0 < occ; });
@@ -186,10 +195,9 @@ void LbRouter::report_bus_mux_conflicts(const LbRRGraph& lb_rr_graph,
     }
     VTR_LOG_ERROR(
       "All the bits of bus-based mux '%s' in '%s' share one select, but no "
-      "routing with a single input set was found in %d iterations:\n",
+      "routing with a single input set was found:\n",
       bus_mux.interconnect->name.c_str(),
-      bus_mux.pb_graph_node->hierarchical_type_name().c_str(),
-      params_.max_iterations);
+      bus_mux.pb_graph_node->hierarchical_type_name().c_str());
     std::map<int, std::set<AtomNetId>> set_nets;
     for (const NetId& net : lb_net_ids_) {
       for (const t_trace* rt_tree : lb_net_rt_trees_[net]) {
@@ -641,8 +649,9 @@ bool LbRouter::try_route(const LbRRGraph& lb_rr_graph,
    * Cap the total number of iterations tried so that if a solution does not
    * exist, then the router won't run indefinitely */
   pres_con_fac_ = params_.pres_fac;
-  for (int iter = 0;
-       iter < params_.max_iterations && !is_routed_ && !is_impossible; iter++) {
+  int max_iterations = params_.max_iterations;
+  for (int iter = 0; iter < max_iterations && !is_routed_ && !is_impossible;
+       iter++) {
     unsigned int inet;
     /* Iterate across all nets internal to logic block */
     for (inet = 0; inet < lb_net_ids_.size() && !is_impossible; inet++) {
@@ -656,8 +665,11 @@ bool LbRouter::try_route(const LbRRGraph& lb_rr_graph,
 
     if (!is_impossible) {
       is_routed_ = is_route_success(lb_rr_graph);
-      if (!is_routed_ && (iter + 1 < params_.max_iterations)) {
+      if (!is_routed_) {
         update_bus_mux_preferred_sets(iter);
+        if (0 <= first_bus_mux_conflict_iter_) {
+          max_iterations = std::max(max_iterations, BUS_MUX_MAX_ITERATIONS);
+        }
       }
     } else {
       --inet;
@@ -702,7 +714,8 @@ bool LbRouter::try_route(const LbRRGraph& lb_rr_graph,
 
       is_routed_ = false;
     }
-    pres_con_fac_ *= params_.pres_fac_mult;
+    pres_con_fac_ =
+      std::min(pres_con_fac_ * params_.pres_fac_mult, MAX_PRES_CON_FAC);
   }
 
   if (!is_routed_ && !is_impossible) {
@@ -1405,41 +1418,50 @@ void LbRouter::reset_bus_muxes() {
   }
   /* Same sequence for each block, so that results can be reproduced */
   bus_mux_rand_.seed(1);
+  first_bus_mux_conflict_iter_ = -1;
 }
 
 void LbRouter::update_bus_mux_preferred_sets(const int& iter) {
-  size_t max_num_sets = 0;
+  int max_num_sets = 0;
   bool any_conflict = false;
-  for (t_bus_mux& bus_mux : bus_muxes_) {
-    max_num_sets = std::max(max_num_sets, bus_mux.set_occ.size());
-    if (!bus_mux.has_conflict()) {
-      continue;
-    }
-    any_conflict = true;
-    if (0 > bus_mux.preferred_set) {
-      /* First conflict: use the set that most of the bits use */
-      bus_mux.preferred_set =
-        std::max_element(bus_mux.set_occ.begin(), bus_mux.set_occ.end()) -
-        bus_mux.set_occ.begin();
-    } else {
-      /* Some bits cannot use the preferred set: try the next one. All the muxes
-       * move at once, so independent muxes do not wait for each other */
-      bus_mux.preferred_set =
-        (bus_mux.preferred_set + 1) % (int)bus_mux.set_occ.size();
-    }
+  for (const t_bus_mux& bus_mux : bus_muxes_) {
+    max_num_sets = std::max(max_num_sets, (int)bus_mux.set_occ.size());
+    any_conflict |= bus_mux.has_conflict();
   }
-
-  /* Each mux with a conflict has tried its sets by now when the muxes are
-   * independent. If a conflict is left, the set that works for a mux depends on
-   * the set of another one, which may have no conflict itself. So move about
-   * half of the muxes in use to a random set */
-  if (!any_conflict || ((size_t)iter < max_num_sets + 2)) {
+  if (!any_conflict) {
     return;
   }
+  if (0 > first_bus_mux_conflict_iter_) {
+    first_bus_mux_conflict_iter_ = iter;
+  }
+
+  /* The set that works for a mux may depend on the set of another mux which has
+   * no conflict itself. If a conflict is left after the muxes had time to try
+   * all their sets, move about half of the other muxes in use to a random set.
+   * Then give the muxes the same time again, so that independent muxes can go
+   * back to the set they need */
+  int num_iters = iter - first_bus_mux_conflict_iter_;
+  bool move_others = (0 < num_iters) && (0 == num_iters % (max_num_sets + 1));
+
   for (t_bus_mux& bus_mux : bus_muxes_) {
+    if (bus_mux.has_conflict()) {
+      if (0 > bus_mux.preferred_set) {
+        /* First conflict: use the set that most of the bits use */
+        bus_mux.preferred_set =
+          std::max_element(bus_mux.set_occ.begin(), bus_mux.set_occ.end()) -
+          bus_mux.set_occ.begin();
+      } else {
+        /* Some bits cannot use the preferred set: try the next one. All the
+         * muxes move at once, so independent muxes do not wait for each other
+         */
+        bus_mux.preferred_set =
+          (bus_mux.preferred_set + 1) % (int)bus_mux.set_occ.size();
+      }
+      continue;
+    }
     bool in_use = std::any_of(bus_mux.set_occ.begin(), bus_mux.set_occ.end(),
                               [](const int& occ) { return 0 < occ; });
-    if (in_use && (0 == (bus_mux_rand_() >> 16) % 2)) {
+    if (move_others && in_use && (0 == (bus_mux_rand_() >> 16) % 2)) {
       bus_mux.preferred_set =
         (int)((bus_mux_rand_() >> 8) % bus_mux.set_occ.size());
     }

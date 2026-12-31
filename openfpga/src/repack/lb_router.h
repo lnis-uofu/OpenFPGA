@@ -525,6 +525,9 @@ class LbRouter {
   std::vector<t_bus_mux> bus_muxes_;
   /* Random numbers to choose input sets, seeded for each block */
   std::minstd_rand bus_mux_rand_;
+  /* First iteration in which the bits of a bus-based mux used different input
+   * sets; -1 if there is none */
+  int first_bus_mux_conflict_iter_;
 
   /* Index of the bus-based mux an edge belongs to and the input set of the
    * edge; -1 for an edge which is not part of a bus-based mux */

@@ -151,8 +151,8 @@ A mux is identified by its interconnect and the pb_graph_node that has it, so ev
 - ``LbRouter`` keeps every physical mux on one input set. It counts the bits routed through each set. A mux with bits on two sets makes the iteration fail, as an overused node does.
 - ``bus_mux_edge_cost`` makes an edge of another set than the one in use expensive, but not forbidden. A bit that can only use another set still gets a route, which shows the conflict.
 - After a failed iteration, ``update_bus_mux_preferred_sets`` gives each mux with a conflict a preferred set: first the set that most bits use, then the next one in each iteration. All these muxes move at once, so independent muxes do not wait for each other. Nets that use another set than the preferred one are rerouted.
-- If a conflict is left after every set had its turn, the sets of several muxes depend on each other. About half of the muxes in use, also those without a conflict, then move to a random set in each iteration. The random sequence is the same for every block and every run.
-- The search is a heuristic: a legal combination of sets may be missed. If the iterations (``max_iterations``) run out, the router reports the mux, its sets and the nets on each set.
+- If a conflict is left after the muxes had time to try all their sets, the sets of several muxes depend on each other. About half of the other muxes in use then move to a random set, and all muxes get the same time again to settle. This repeats until the block is routed. The random sequence is the same for every block and every run.
+- The search is a heuristic: a legal combination of sets may be missed. A block with a conflict on a bus-based mux gets up to ``BUS_MUX_MAX_ITERATIONS`` iterations, other blocks ``max_iterations``. If the iterations run out, the router reports the mux, its sets and the nets on each set.
 
 The router does not copy the input set VPR chose. Where the choice matters, bind the pins with ``<pb_port_annotations>`` (see "Annotated pins").
 

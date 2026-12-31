@@ -347,8 +347,12 @@
            input sets by itself -->
       <mode name="phy" disable_packing="true">
         <pb_type name="slice_phy" num_pb="1">
-          <input name="a_short" num_pins="6"/>
-          <input name="b_short" num_pins="6"/>
+          <input name="a_short0" num_pins="6"/>
+          <input name="a_short1" num_pins="6"/>
+          <input name="a_short2" num_pins="6"/>
+          <input name="b_short0" num_pins="6"/>
+          <input name="b_short1" num_pins="6"/>
+          <input name="b_short2" num_pins="6"/>
           <input name="a_long" num_pins="6"/>
           <input name="b_long" num_pins="6"/>
           <input name="a_long2" num_pins="6"/>
@@ -375,17 +379,17 @@
             <delay_constant max="1.523e-9" min="0.776e-9" in_port="mult_8x8.B" out_port="mult_8x8.Y"/>
           </pb_type>
           <interconnect>
-            <!-- Independent muxes of operand A: bit 0 of each mux reaches both sets, with a
-                 shorter path to set 0, and bit 1 reaches only set 1 -->
-            <mux name="mux_a0" input="slice_phy.a_short[1:0] slice_phy.a_long2[1:0]" output="mult_8x8.A[3:2]" bus="true"/>
-            <mux name="mux_a1" input="slice_phy.a_short[3:2] slice_phy.a_long2[3:2]" output="mult_8x8.A[5:4]" bus="true"/>
-            <mux name="mux_a2" input="slice_phy.a_short[5:4] slice_phy.a_long2[5:4]" output="mult_8x8.A[7:6]" bus="true"/>
+            <!-- Independent muxes of operand A: bit 0 of each mux reaches all four sets,
+                 with a shorter path to sets 0 to 2, and bit 1 reaches only set 3 -->
+            <mux name="mux_a0" input="slice_phy.a_short0[1:0] slice_phy.a_short1[1:0] slice_phy.a_short2[1:0] slice_phy.a_long2[1:0]" output="mult_8x8.A[3:2]" bus="true"/>
+            <mux name="mux_a1" input="slice_phy.a_short0[3:2] slice_phy.a_short1[3:2] slice_phy.a_short2[3:2] slice_phy.a_long2[3:2]" output="mult_8x8.A[5:4]" bus="true"/>
+            <mux name="mux_a2" input="slice_phy.a_short0[5:4] slice_phy.a_short1[5:4] slice_phy.a_short2[5:4] slice_phy.a_long2[5:4]" output="mult_8x8.A[7:6]" bus="true"/>
             <direct name="a_long" input="slice_phy.a_long" output="slice_phy.a_long_out"/>
-            <!-- Independent muxes of operand B: bit 0 of each mux reaches both sets, with a
-                 shorter path to set 0, and bit 1 reaches only set 1 -->
-            <mux name="mux_b0" input="slice_phy.b_short[1:0] slice_phy.b_long2[1:0]" output="mult_8x8.B[3:2]" bus="true"/>
-            <mux name="mux_b1" input="slice_phy.b_short[3:2] slice_phy.b_long2[3:2]" output="mult_8x8.B[5:4]" bus="true"/>
-            <mux name="mux_b2" input="slice_phy.b_short[5:4] slice_phy.b_long2[5:4]" output="mult_8x8.B[7:6]" bus="true"/>
+            <!-- Independent muxes of operand B: bit 0 of each mux reaches all four sets,
+                 with a shorter path to sets 0 to 2, and bit 1 reaches only set 3 -->
+            <mux name="mux_b0" input="slice_phy.b_short0[1:0] slice_phy.b_short1[1:0] slice_phy.b_short2[1:0] slice_phy.b_long2[1:0]" output="mult_8x8.B[3:2]" bus="true"/>
+            <mux name="mux_b1" input="slice_phy.b_short0[3:2] slice_phy.b_short1[3:2] slice_phy.b_short2[3:2] slice_phy.b_long2[3:2]" output="mult_8x8.B[5:4]" bus="true"/>
+            <mux name="mux_b2" input="slice_phy.b_short0[5:4] slice_phy.b_short1[5:4] slice_phy.b_short2[5:4] slice_phy.b_long2[5:4]" output="mult_8x8.B[7:6]" bus="true"/>
             <direct name="b_long" input="slice_phy.b_long" output="slice_phy.b_long_out"/>
             <!-- Dependent muxes: a[0] and b[1] can both be routed only if mux_x uses set 1
                  and mux_y uses set 0. mux_x has no conflict on set 0 by itself -->
@@ -400,20 +404,44 @@
           </interconnect>
         </pb_type>
         <interconnect>
-          <direct name="a2_to_short0" input="mult_8.a[2:2]" output="slice_phy.a_short[0:0]"/>
-          <direct name="a2_to_short1" input="mult_8.a[2:2]" output="slice_phy.a_short[1:1]"/>
-          <direct name="a4_to_short2" input="mult_8.a[4:4]" output="slice_phy.a_short[2:2]"/>
-          <direct name="a4_to_short3" input="mult_8.a[4:4]" output="slice_phy.a_short[3:3]"/>
-          <direct name="a6_to_short4" input="mult_8.a[6:6]" output="slice_phy.a_short[4:4]"/>
-          <direct name="a6_to_short5" input="mult_8.a[6:6]" output="slice_phy.a_short[5:5]"/>
+          <direct name="a2_to_short0_0" input="mult_8.a[2:2]" output="slice_phy.a_short0[0:0]"/>
+          <direct name="a2_to_short1_0" input="mult_8.a[2:2]" output="slice_phy.a_short1[0:0]"/>
+          <direct name="a2_to_short2_0" input="mult_8.a[2:2]" output="slice_phy.a_short2[0:0]"/>
+          <direct name="a2_to_short0_1" input="mult_8.a[2:2]" output="slice_phy.a_short0[1:1]"/>
+          <direct name="a2_to_short1_1" input="mult_8.a[2:2]" output="slice_phy.a_short1[1:1]"/>
+          <direct name="a2_to_short2_1" input="mult_8.a[2:2]" output="slice_phy.a_short2[1:1]"/>
+          <direct name="a4_to_short0_2" input="mult_8.a[4:4]" output="slice_phy.a_short0[2:2]"/>
+          <direct name="a4_to_short1_2" input="mult_8.a[4:4]" output="slice_phy.a_short1[2:2]"/>
+          <direct name="a4_to_short2_2" input="mult_8.a[4:4]" output="slice_phy.a_short2[2:2]"/>
+          <direct name="a4_to_short0_3" input="mult_8.a[4:4]" output="slice_phy.a_short0[3:3]"/>
+          <direct name="a4_to_short1_3" input="mult_8.a[4:4]" output="slice_phy.a_short1[3:3]"/>
+          <direct name="a4_to_short2_3" input="mult_8.a[4:4]" output="slice_phy.a_short2[3:3]"/>
+          <direct name="a6_to_short0_4" input="mult_8.a[6:6]" output="slice_phy.a_short0[4:4]"/>
+          <direct name="a6_to_short1_4" input="mult_8.a[6:6]" output="slice_phy.a_short1[4:4]"/>
+          <direct name="a6_to_short2_4" input="mult_8.a[6:6]" output="slice_phy.a_short2[4:4]"/>
+          <direct name="a6_to_short0_5" input="mult_8.a[6:6]" output="slice_phy.a_short0[5:5]"/>
+          <direct name="a6_to_short1_5" input="mult_8.a[6:6]" output="slice_phy.a_short1[5:5]"/>
+          <direct name="a6_to_short2_5" input="mult_8.a[6:6]" output="slice_phy.a_short2[5:5]"/>
           <direct name="a_to_long" input="mult_8.a[7:2]" output="slice_phy.a_long"/>
           <direct name="a_long_to_long2" input="slice_phy.a_long_out" output="slice_phy.a_long2"/>
-          <direct name="b2_to_short0" input="mult_8.b[2:2]" output="slice_phy.b_short[0:0]"/>
-          <direct name="b2_to_short1" input="mult_8.b[2:2]" output="slice_phy.b_short[1:1]"/>
-          <direct name="b4_to_short2" input="mult_8.b[4:4]" output="slice_phy.b_short[2:2]"/>
-          <direct name="b4_to_short3" input="mult_8.b[4:4]" output="slice_phy.b_short[3:3]"/>
-          <direct name="b6_to_short4" input="mult_8.b[6:6]" output="slice_phy.b_short[4:4]"/>
-          <direct name="b6_to_short5" input="mult_8.b[6:6]" output="slice_phy.b_short[5:5]"/>
+          <direct name="b2_to_short0_0" input="mult_8.b[2:2]" output="slice_phy.b_short0[0:0]"/>
+          <direct name="b2_to_short1_0" input="mult_8.b[2:2]" output="slice_phy.b_short1[0:0]"/>
+          <direct name="b2_to_short2_0" input="mult_8.b[2:2]" output="slice_phy.b_short2[0:0]"/>
+          <direct name="b2_to_short0_1" input="mult_8.b[2:2]" output="slice_phy.b_short0[1:1]"/>
+          <direct name="b2_to_short1_1" input="mult_8.b[2:2]" output="slice_phy.b_short1[1:1]"/>
+          <direct name="b2_to_short2_1" input="mult_8.b[2:2]" output="slice_phy.b_short2[1:1]"/>
+          <direct name="b4_to_short0_2" input="mult_8.b[4:4]" output="slice_phy.b_short0[2:2]"/>
+          <direct name="b4_to_short1_2" input="mult_8.b[4:4]" output="slice_phy.b_short1[2:2]"/>
+          <direct name="b4_to_short2_2" input="mult_8.b[4:4]" output="slice_phy.b_short2[2:2]"/>
+          <direct name="b4_to_short0_3" input="mult_8.b[4:4]" output="slice_phy.b_short0[3:3]"/>
+          <direct name="b4_to_short1_3" input="mult_8.b[4:4]" output="slice_phy.b_short1[3:3]"/>
+          <direct name="b4_to_short2_3" input="mult_8.b[4:4]" output="slice_phy.b_short2[3:3]"/>
+          <direct name="b6_to_short0_4" input="mult_8.b[6:6]" output="slice_phy.b_short0[4:4]"/>
+          <direct name="b6_to_short1_4" input="mult_8.b[6:6]" output="slice_phy.b_short1[4:4]"/>
+          <direct name="b6_to_short2_4" input="mult_8.b[6:6]" output="slice_phy.b_short2[4:4]"/>
+          <direct name="b6_to_short0_5" input="mult_8.b[6:6]" output="slice_phy.b_short0[5:5]"/>
+          <direct name="b6_to_short1_5" input="mult_8.b[6:6]" output="slice_phy.b_short1[5:5]"/>
+          <direct name="b6_to_short2_5" input="mult_8.b[6:6]" output="slice_phy.b_short2[5:5]"/>
           <direct name="b_to_long" input="mult_8.b[7:2]" output="slice_phy.b_long"/>
           <direct name="b_long_to_long2" input="slice_phy.b_long_out" output="slice_phy.b_long2"/>
           <direct name="a0_to_long" input="mult_8.a[0:0]" output="slice_phy.a0_long"/>
