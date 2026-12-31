@@ -51,7 +51,7 @@ Pipeline
 1. Parse options and the optional design-constraint XML.
 2. ``pack_physical_pbs`` (``repack.cpp``):
 
-   a. ``find_clusters_bus_mux_selections``: validate physical bus-mux names and record the input set VPR used on each bus mux of each cluster.
+   a. ``check_clusters_vpr_bus_mux_input_sets``: check that VPR used one input set on each bus mux of each cluster.
    b. ``build_physical_lb_rr_graphs``: build one routing graph per logical block type, physical modes only.
    c. ``repack_clusters``: for each clustered block, route it on the physical graph and save the result.
    d. ``identify_physical_pb_wire_lut_created_by_repack``: flag LUT outputs that carry a pass-through net but are not known as wire LUTs yet.
@@ -145,13 +145,18 @@ Bus-based muxes
 
 A bus-based mux (``<mux bus="true">``) selects one input *set* for the whole bus.
 In the physical mode the bits of such a mux share one select, so the router must not use different sets for different bits.
-Repack handles this in three steps:
+A mux is identified by its interconnect and the pb_graph_node that has it, so every instance of a pb_type has its own mux. Names play no role.
 
-1. Before routing any cluster, check that every bus-mux name is unique within the physical modes of a logical block (``rec_check_physical_bus_mux_names``). Names are the key that links operating and physical muxes.
-2. From the ``pb_route`` driver of each pin, find which ``driver_set`` VPR used on each mux name (``find_vpr_bus_mux_selections``). If VPR used two sets under one name, report an error (the suggested remedy is VPR ``--flat_routing on``).
-3. Give the selection to the router (``set_bus_mux_selections``). ``expand_edges`` skips edges of a bus mux whose ``driver_set`` is not the selected one. The selection is stored in the ``PhysicalPb`` so that bitstream generation can use it.
+- Before any cluster is routed, ``check_vpr_bus_mux_input_sets`` finds from the ``pb_route`` driver of each pin which ``driver_set`` VPR used on each mux. If VPR used two sets on one mux, it reports an error (the suggested remedy is VPR ``--flat_routing on``).
+- ``LbRouter`` keeps every physical mux on one input set. It counts the bits routed through each set. A mux with bits on two sets makes the iteration fail, as an overused node does.
+- ``bus_mux_edge_cost`` makes an edge of another set than the one in use expensive, but not forbidden. A bit that can only use another set still gets a route, which shows the conflict.
+- After a failed iteration, ``update_bus_mux_preferred_sets`` gives each mux with a conflict a preferred set: first the set that most bits use, then the next one in each iteration. All these muxes move at once, so independent muxes do not wait for each other. Nets that use another set than the preferred one are rerouted.
+- If a conflict is left after every set had its turn, the sets of several muxes depend on each other. About half of the muxes in use, also those without a conflict, then move to a random set in each iteration. The random sequence is the same for every block and every run.
+- The search is a heuristic: a legal combination of sets may be missed. If the iterations (``max_iterations``) run out, the router reports the mux, its sets and the nets on each set.
 
-Design decision: bus muxes are *pinned to VPR's choice* rather than left free to the router. Letting the router choose could place bits of one bus on different sets, which the single physical select cannot express.
+The router does not copy the input set VPR chose. Where the choice matters, bind the pins with ``<pb_port_annotations>`` (see "Annotated pins").
+
+Design decision: the preferred set is tried in turn rather than left to congestion costs alone. With costs only, one bit that is tied to a set does not outweigh the many free bits on another set, and the mux may never settle.
 
 Saving results
 --------------
@@ -185,7 +190,7 @@ Operating modes need not be a subset of the physical mode
 
 Repack only requires that pb_types can be matched between the operating and physical modes; it does *not* require that every operating interconnect exists in the physical mode. Interconnect is rerouted on the physical graph.
 
-There are two exceptions. Annotated pins are followed (see "Annotated pins" above). The other one is bus-based multiplexers. The user manual (:ref:`openfpga_bitstream_commands`) requires the operating modes to keep the same bus-based muxes as the physical mode, with the same names and input-set order, and forbids simplifying one into a ``<direct>``. Names are the link between the two modes, and repack follows VPR's input-set choice on each (see "Bus-based muxes" above).
+This includes bus-based multiplexers: an operating mode may have a ``<direct>`` in place of one (see "Bus-based muxes" above).
 
 Rationale:
 
@@ -197,7 +202,7 @@ Costs of this decision, which developers should be aware of:
 
 - Repack can fail on a clustering that VPR found legal (``Reroute failed``).
 - VPR's timing and power analysis assumed VPR's intra-cluster paths; rerouted paths may differ. This is not currently measured or reported.
-- Much of ``repack.cpp`` exists to reconstruct VPR's intent for the router: net remapping, constraints, ignored global nets, and the bus-mux selection (which pins part of the routing back to VPR's choice).
+- Much of ``repack.cpp`` exists to reconstruct VPR's intent for the router: net remapping, constraints, ignored global nets, and annotated pins (which pin part of the routing back to VPR's choice).
 
 Possible directions (not implemented; for discussion): report how many nets were rerouted differently from VPR; try a direct translation of the ``pb_route`` first and use the router only for clusters where an operating edge has no physical image; or add an architecture-time check that lists operating interconnects without a physical image.
 
@@ -214,7 +219,7 @@ Sinks come from the VPR ``pb_route`` instead of the atom netlist so that repack 
 Fail the whole command on the first unroutable cluster
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-``repack_clusters`` returns at the first failing block. Because a partial ``PhysicalPb`` set would produce an incorrect bitstream, no partial result is kept. Validation that does not depend on routing (bus-mux names and selections) runs for all blocks first so that user errors are reported together.
+``repack_clusters`` returns at the first failing block. Because a partial ``PhysicalPb`` set would produce an incorrect bitstream, no partial result is kept. Validation that does not depend on routing (the bus-mux input sets VPR used) runs for all blocks first so that user errors are reported together.
 
 Known issues
 ------------
@@ -233,7 +238,7 @@ The following were found by reading the code; none was reproduced with a test. T
 Debugging repack
 ----------------
 
-- Use ``repack --verbose`` to print every net's source and sink pins, the constraint decisions, the bus-mux selections, and the wire LUT outputs that are flagged.
+- Use ``repack --verbose`` to print every net's source and sink pins, the constraint decisions, and the wire LUT outputs that are flagged.
 - A routing failure prints the net name, source pin and sink pins. Check that the sink pins exist in the physical mode and that the physical mode contains a path for them.
 - Wire-LUT assertions in the truth-table stage (``is_wired_lut``) mean a net reached a LUT output without being flagged. Compare the LUT's input nets and output net in the verbose log.
-- When a bus-mux error mentions two input sets, run VPR with ``--flat_routing on`` first.
+- When repack reports that VPR drove a bus mux from different input sets, run VPR with ``--flat_routing on`` first.
