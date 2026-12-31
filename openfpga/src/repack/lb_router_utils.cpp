@@ -15,16 +15,22 @@ namespace openfpga {
  * Add a net to route to a logical block router
  * This function will automatically find the source and sink atom pins
  * based on the given atom net
+ * The route to each sink node will go through its waypoints, in this order
  ***************************************************************************************/
 LbRouter::NetId add_lb_router_net_to_route(
   LbRouter& lb_router, const LbRRGraph& lb_rr_graph,
   const std::vector<LbRRNodeId>& source_nodes,
-  const std::vector<LbRRNodeId>& sink_nodes, const AtomContext& atom_ctx,
-  const AtomNetId& atom_net_id) {
+  const std::vector<LbRRNodeId>& sink_nodes,
+  const std::vector<std::vector<LbRRNodeId>>& sink_waypoints,
+  const AtomContext& atom_ctx, const AtomNetId& atom_net_id) {
   VTR_ASSERT(0 < sink_nodes.size());
+  VTR_ASSERT(sink_waypoints.size() == sink_nodes.size());
 
   LbRouter::NetId lb_net =
     lb_router.create_net_to_route(source_nodes, sink_nodes);
+  for (size_t isink = 0; isink < sink_nodes.size(); ++isink) {
+    lb_router.set_net_sink_waypoints(lb_net, isink, sink_waypoints[isink]);
+  }
 
   VTR_ASSERT(AtomNetId::INVALID() != atom_net_id);
   lb_router.add_net_atom_net_id(lb_net, atom_net_id);

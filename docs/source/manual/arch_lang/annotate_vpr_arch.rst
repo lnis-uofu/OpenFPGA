@@ -361,7 +361,7 @@ Ports of Non-primitive pb_types in Operating Modes
 Repack then knows where each net starts and ends in the physical mode, but not the path in between.
 The optional section ``<pb_port_annotations>``, a child of ``<openfpga_architecture>``, maps ports of non-primitive ``pb_types`` in an operating mode to ports of ``pb_types`` in the physical mode.
 
-.. note:: The command ``link_openfpga_arch`` checks the mapping against the VPR architecture, and fails if a line breaks a rule below. The mapping is not used in repack yet.
+The command ``link_openfpga_arch`` checks the mapping against the VPR architecture, and fails if a line breaks a rule below. The command ``repack`` routes nets through the mapped pins.
 
 .. code-block:: xml
 
@@ -389,10 +389,11 @@ The optional section ``<pb_port_annotations>``, a child of ``<openfpga_architect
   - Both ports belong to non-primitive ``pb_types`` below the root. Primitive ports are bound by ``<pb_type_annotations>``.
   - The two ports may have different directions, *e.g.*, an input of an operating ``pb_type`` may be mapped to the output of a ``pb_type`` which has only multiplexers in the physical mode.
   - The path of ``name`` goes through an operating mode, and the path of ``physical_mode_port`` goes through physical modes only.
-  - A pin in an operating mode can be mapped only once. Several operating pins, for example from different operating modes, may be mapped to the same physical pin.
+  - A pin in an operating mode can be mapped only once. Several operating pins, for example from different operating modes, may be mapped to the same physical pin. Repack fails if a block uses two of them for different nets.
 
-  Once repack uses this section: if VPR routes a net through a mapped pin, repack routes that net through the pin it is mapped to, and the sinks that VPR reached through the mapped pin are reached through that pin in the physical mode.
+  If VPR routes a net through a mapped pin, repack routes that net through the pin it is mapped to, and the sinks that VPR reached through the mapped pin are reached through that pin in the physical mode.
   Nothing else is enforced: mapped pins that VPR did not use, and pins without a mapping, are routed freely by repack.
+  There is one exception: when an input of the block reaches all its sinks through ``<direct>`` interconnects only, in every mode, repack takes this path without looking at the mapping of the pins on it.
 
 For example, the ``mult_32`` block of ``k4_frac_N4_tileable_adder_chain_mem1K_frac_dsp32_busmux_40nm.xml`` has a physical mode ``mult_32x32``, with one ``mult_32x32_slice`` whose ports ``A_cfg`` and ``B_cfg`` are 32 bits wide.
 In the operating mode ``two_divisible_mult_16x16``, each of the two ``divisible_mult_16x16`` instances has a mode ``two_mult_8x8`` with two ``mult_8x8_slice`` instances, whose ``A_cfg`` and ``B_cfg`` are 8 bits wide.

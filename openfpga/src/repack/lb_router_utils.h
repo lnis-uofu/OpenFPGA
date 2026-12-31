@@ -20,8 +20,9 @@ namespace openfpga {
 LbRouter::NetId add_lb_router_net_to_route(
   LbRouter& lb_router, const LbRRGraph& lb_rr_graph,
   const std::vector<LbRRNodeId>& source_node,
-  const std::vector<LbRRNodeId>& sink_nodes, const AtomContext& atom_ctx,
-  const AtomNetId& atom_net_id);
+  const std::vector<LbRRNodeId>& sink_nodes,
+  const std::vector<std::vector<LbRRNodeId>>& sink_waypoints,
+  const AtomContext& atom_ctx, const AtomNetId& atom_net_id);
 
 void save_lb_router_results_to_physical_pb(
   PhysicalPb& phy_pb, const Logical2PhysicalPbMap& lgk2phy_pb_map,
