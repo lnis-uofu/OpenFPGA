@@ -727,7 +727,8 @@ static void add_lb_router_nets(
                  source_pb_pin->port->name, source_pb_pin->pin_number);
         continue;
       }
-      VTR_LOGV(verbose,
+      /* An unmapped pin has no net to show */
+      VTR_LOGV(verbose && atom_net_id,
                "Follow the same mapping results for net '%s' on pin '%s[%d]' "
                "during repacking (constrained net name is %s)\n",
                atom_ctx.netlist().net_name(atom_net_id).c_str(),
