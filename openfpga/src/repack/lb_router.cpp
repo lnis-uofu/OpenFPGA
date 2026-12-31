@@ -17,6 +17,17 @@
 /* begin namespace openfpga */
 namespace openfpga {
 
+/* Cost of routing a bit of a bus-based mux through another input set than the
+ * one the mux should use. It is much larger than the intrinsic cost of a detour
+ * inside the block. A bit that cannot use the set still finds a route, which
+ * shows the conflict */
+constexpr float BUS_MUX_OTHER_SET_COST = 500.;
+
+bool LbRouter::t_bus_mux::has_conflict() const {
+  return 1 < std::count_if(set_occ.begin(), set_occ.end(),
+                           [](const int& occ) { return 0 < occ; });
+}
+
 /**************************************************
  * Public Constructors
  *************************************************/
@@ -125,8 +136,76 @@ bool LbRouter::is_route_success(const LbRRGraph& lb_rr_graph) const {
       success = false;
     }
   }
+  for (const t_bus_mux& bus_mux : bus_muxes_) {
+    if (bus_mux.has_conflict()) {
+      success = false;
+    }
+  }
 
   return success;
+}
+
+float LbRouter::bus_mux_edge_cost(const LbRREdgeId& edge) const {
+  if (0 > edge_bus_muxes_[edge]) {
+    return 0.;
+  }
+  const t_bus_mux& bus_mux = bus_muxes_[edge_bus_muxes_[edge]];
+  const int& set = edge_bus_mux_sets_[edge];
+  if (0 <= bus_mux.preferred_set) {
+    return (set == bus_mux.preferred_set) ? 0. : BUS_MUX_OTHER_SET_COST;
+  }
+  /* No conflict yet: follow the bits that are already routed */
+  for (size_t iset = 0; iset < bus_mux.set_occ.size(); ++iset) {
+    if (((int)iset != set) && (0 < bus_mux.set_occ[iset])) {
+      return BUS_MUX_OTHER_SET_COST;
+    }
+  }
+  return 0.;
+}
+
+void LbRouter::rec_find_bus_mux_set_nets(
+  const t_trace* trace, const int& imux, const AtomNetId& atom_net,
+  std::map<int, std::set<AtomNetId>>& set_nets) const {
+  for (const t_trace& next : trace->next_nodes) {
+    if (imux == edge_bus_muxes_[next.prev_edge]) {
+      set_nets[edge_bus_mux_sets_[next.prev_edge]].insert(atom_net);
+    }
+    rec_find_bus_mux_set_nets(&next, imux, atom_net, set_nets);
+  }
+}
+
+void LbRouter::report_bus_mux_conflicts(const LbRRGraph& lb_rr_graph,
+                                        const AtomNetlist& atom_nlist) const {
+  /* Validate if the rr_graph is the one we used to initialize the router */
+  VTR_ASSERT(true == matched_lb_rr_graph(lb_rr_graph));
+
+  for (size_t imux = 0; imux < bus_muxes_.size(); ++imux) {
+    const t_bus_mux& bus_mux = bus_muxes_[imux];
+    if (!bus_mux.has_conflict()) {
+      continue;
+    }
+    VTR_LOG_ERROR(
+      "All the bits of bus-based mux '%s' in '%s' share one select, but no "
+      "routing with a single input set was found in %d iterations:\n",
+      bus_mux.interconnect->name.c_str(),
+      bus_mux.pb_graph_node->hierarchical_type_name().c_str(),
+      params_.max_iterations);
+    std::map<int, std::set<AtomNetId>> set_nets;
+    for (const NetId& net : lb_net_ids_) {
+      for (const t_trace* rt_tree : lb_net_rt_trees_[net]) {
+        if (nullptr != rt_tree) {
+          rec_find_bus_mux_set_nets(rt_tree, (int)imux,
+                                    lb_net_atom_net_ids_[net], set_nets);
+        }
+      }
+    }
+    for (const auto& [set, nets] : set_nets) {
+      VTR_LOG("\tInput set %d is used by the nets:\n", set);
+      for (const AtomNetId& atom_net : nets) {
+        VTR_LOG("\t\t%s\n", atom_nlist.net_name(atom_net).c_str());
+      }
+    }
+  }
 }
 
 LbRouter::t_trace* LbRouter::find_node_in_rt(t_trace* rt,
@@ -149,10 +228,7 @@ bool LbRouter::route_has_conflict(const LbRRGraph& lb_rr_graph,
                                   t_trace* rt) const {
   t_mode* cur_mode = nullptr;
   for (unsigned int i = 0; i < rt->next_nodes.size(); i++) {
-    std::vector<LbRREdgeId> edges =
-      lb_rr_graph.find_edge(rt->current_node, rt->next_nodes[i].current_node);
-    VTR_ASSERT(1 == edges.size());
-    t_mode* new_mode = lb_rr_graph.edge_mode(edges[0]);
+    t_mode* new_mode = lb_rr_graph.edge_mode(rt->next_nodes[i].prev_edge);
     if (cur_mode != nullptr && cur_mode != new_mode) {
       return true;
     }
@@ -312,15 +388,6 @@ void LbRouter::set_physical_pb_modes(
         }
       }
     }
-  }
-}
-
-void LbRouter::set_bus_mux_selections(
-  const std::map<std::string, int>& selections) {
-  for (size_t imux = 0; imux < bus_mux_names_.size(); ++imux) {
-    auto result = selections.find(bus_mux_names_[imux]);
-    bus_mux_selected_sets_[imux] =
-      (result == selections.end()) ? -1 : result->second;
   }
 }
 
@@ -566,6 +633,7 @@ bool LbRouter::try_route(const LbRRGraph& lb_rr_graph,
   /* Reset current routing */
   reset_net_rt();
   reset_routing_status();
+  reset_bus_muxes();
 
   std::unordered_map<const t_pb_graph_node*, const t_mode*> mode_map;
 
@@ -588,6 +656,9 @@ bool LbRouter::try_route(const LbRRGraph& lb_rr_graph,
 
     if (!is_impossible) {
       is_routed_ = is_route_success(lb_rr_graph);
+      if (!is_routed_ && (iter + 1 < params_.max_iterations)) {
+        update_bus_mux_preferred_sets(iter);
+      }
     } else {
       --inet;
       VTR_LOG(
@@ -632,6 +703,10 @@ bool LbRouter::try_route(const LbRRGraph& lb_rr_graph,
       is_routed_ = false;
     }
     pres_con_fac_ *= params_.pres_fac_mult;
+  }
+
+  if (!is_routed_ && !is_impossible) {
+    report_bus_mux_conflicts(lb_rr_graph, atom_nlist);
   }
 
   if (is_routed_ && (false == check_sink_waypoints(lb_rr_graph, atom_nlist))) {
@@ -820,6 +895,15 @@ void LbRouter::commit_remove_rt(
       }
     }
 
+    /* Update the input sets in use of the bus-based mux */
+    const LbRREdgeId& edge = rt->next_nodes[i].prev_edge;
+    if (0 <= edge_bus_muxes_[edge]) {
+      int& set_occ =
+        bus_muxes_[edge_bus_muxes_[edge]].set_occ[edge_bus_mux_sets_[edge]];
+      set_occ += incr;
+      VTR_ASSERT(set_occ >= 0);
+    }
+
     commit_remove_rt(lb_rr_graph, &rt->next_nodes[i], op, mode_map);
   }
 }
@@ -842,6 +926,17 @@ bool LbRouter::is_skip_route_net(const LbRRGraph& lb_rr_graph, t_trace* rt) {
 
   /* Recursively check that rest of route tree does not have a conflict */
   for (unsigned int i = 0; i < rt->next_nodes.size(); i++) {
+    /* The bits of a bus-based mux use different input sets, or should all move
+     * to another one, reroute net */
+    const LbRREdgeId& edge = rt->next_nodes[i].prev_edge;
+    if (0 <= edge_bus_muxes_[edge]) {
+      const t_bus_mux& bus_mux = bus_muxes_[edge_bus_muxes_[edge]];
+      if (bus_mux.has_conflict() ||
+          ((0 <= bus_mux.preferred_set) &&
+           (edge_bus_mux_sets_[edge] != bus_mux.preferred_set))) {
+        return false;
+      }
+    }
     if (!is_skip_route_net(lb_rr_graph, &rt->next_nodes[i])) {
       return false;
     }
@@ -853,14 +948,14 @@ bool LbRouter::is_skip_route_net(const LbRRGraph& lb_rr_graph, t_trace* rt) {
 
 bool LbRouter::add_to_rt(t_trace* rt, const LbRRNodeId& node_index,
                          const NetId& irt_net) {
-  std::vector<LbRRNodeId> trace_forward;
+  std::vector<std::pair<LbRRNodeId, LbRREdgeId>> trace_forward;
   t_trace* link_node;
   t_trace curr_node;
 
   /* Store path all the way back to route tree */
   LbRRNodeId rt_index = node_index;
   while (explored_node_tb_[rt_index].inet != irt_net) {
-    trace_forward.push_back(rt_index);
+    trace_forward.push_back({rt_index, explored_node_tb_[rt_index].prev_edge});
     rt_index = explored_node_tb_[rt_index].prev_index;
     VTR_ASSERT(rt_index != LbRRNodeId::INVALID());
   }
@@ -873,10 +968,9 @@ bool LbRouter::add_to_rt(t_trace* rt, const LbRRNodeId& node_index,
   }
 
   /* Add path to root tree */
-  LbRRNodeId trace_index;
   while (!trace_forward.empty()) {
-    trace_index = trace_forward.back();
-    curr_node.current_node = trace_index;
+    curr_node.current_node = trace_forward.back().first;
+    curr_node.prev_edge = trace_forward.back().second;
     link_node->next_nodes.push_back(curr_node);
     link_node = &link_node->next_nodes.back();
     trace_forward.pop_back();
@@ -901,12 +995,14 @@ void LbRouter::expand_rt_rec(t_trace* rt, const LbRRNodeId& prev_index,
   enode.cost = 0;
   enode.node_index = rt->current_node;
   enode.prev_index = prev_index;
+  enode.prev_edge = rt->prev_edge;
   pq_.push(enode);
   explored_node_tb_[enode.node_index].inet = irt_net;
   explored_node_tb_[enode.node_index].explored_id = UNDEFINED;
   explored_node_tb_[enode.node_index].enqueue_id = explore_id_index;
   explored_node_tb_[enode.node_index].enqueue_cost = 0;
   explored_node_tb_[enode.node_index].prev_index = prev_index;
+  explored_node_tb_[enode.node_index].prev_edge = rt->prev_edge;
 
   for (unsigned int i = 0; i < rt->next_nodes.size(); i++) {
     expand_rt_rec(&rt->next_nodes[i], rt->current_node, irt_net,
@@ -952,15 +1048,9 @@ void LbRouter::expand_edges(const LbRRGraph& lb_rr_graph, t_mode* mode,
   float incr_cost;
 
   for (const LbRREdgeId& iedge : lb_rr_graph.node_out_edges(cur_inode, mode)) {
-    /* A bus-based mux is only used through the input set VPR used */
-    int imux = edge_bus_muxes_[iedge];
-    if ((0 <= imux) &&
-        (edge_bus_mux_sets_[iedge] != bus_mux_selected_sets_[imux])) {
-      continue;
-    }
-
     /* Init new expansion node */
     enode.prev_index = cur_inode;
+    enode.prev_edge = iedge;
     enode.node_index = lb_rr_graph.edge_sink_node(iedge);
     enode.cost = cur_cost;
 
@@ -1002,6 +1092,8 @@ void LbRouter::expand_edges(const LbRRGraph& lb_rr_graph, t_mode* mode,
     }
 
     incr_cost *= fanout_factor;
+    /* Not a congestion of the node, so it does not scale with its cost */
+    incr_cost += bus_mux_edge_cost(iedge);
     enode.cost = cur_cost + incr_cost;
 
     /* Add to queue if cost is lower than lowest cost path to this enode */
@@ -1150,6 +1242,7 @@ bool LbRouter::try_expand_nodes(const AtomNetlist& atom_nlist,
          */
         explored_node_tb_[exp_inode].explored_id = explore_id_index_;
         explored_node_tb_[exp_inode].prev_index = exp_node.prev_index;
+        explored_node_tb_[exp_inode].prev_edge = exp_node.prev_edge;
         if (exp_inode != target_node) {
           if (!try_other_modes) {
             expand_node(lb_rr_graph, exp_node, lb_net_sinks_[lb_net].size());
@@ -1266,19 +1359,21 @@ void LbRouter::build_bus_mux_lookup(const LbRRGraph& lb_rr_graph) {
   edge_bus_muxes_.resize(lb_rr_graph.edges().size(), -1);
   edge_bus_mux_sets_.resize(lb_rr_graph.edges().size(), -1);
 
-  std::map<std::string, int> mux_indices;
-  /* Bus-based muxes are identified by name, so a name must denote a single
-   * mux of the logical block. Repack checks this before routing. */
-  std::vector<const t_pb_graph_node*> mux_owners;
+  /* A mux is one interconnect of one pb_graph_node: each instance of a pb_type
+   * has its own mux */
+  std::map<std::pair<const t_interconnect*, const t_pb_graph_node*>, int>
+    mux_indices;
+
   for (const LbRREdgeId& edge : lb_rr_graph.edges()) {
-    const t_pb_graph_pin* src_pin =
-      lb_rr_graph.node_pb_graph_pin(lb_rr_graph.edge_src_node(edge));
-    const t_pb_graph_pin* sink_pin =
-      lb_rr_graph.node_pb_graph_pin(lb_rr_graph.edge_sink_node(edge));
+    const LbRRNodeId& src_node = lb_rr_graph.edge_src_node(edge);
+    const LbRRNodeId& sink_node = lb_rr_graph.edge_sink_node(edge);
+    const t_pb_graph_pin* src_pin = lb_rr_graph.node_pb_graph_pin(src_node);
+    const t_pb_graph_pin* sink_pin = lb_rr_graph.node_pb_graph_pin(sink_node);
     if ((nullptr == src_pin) || (nullptr == sink_pin)) {
       continue;
     }
-    /* Find the pb_graph edge of the physical mode that the edge represents */
+    /* Find the pb_graph edge of the physical mode that the edge represents. VPR
+     * rejects two edges between the same pins, so there is only one */
     for (int iedge = 0; iedge < src_pin->num_output_edges; ++iedge) {
       const t_pb_graph_edge* pb_edge = src_pin->output_edges[iedge];
       if ((sink_pin != pb_edge->output_pin()) ||
@@ -1286,14 +1381,16 @@ void LbRouter::build_bus_mux_lookup(const LbRRGraph& lb_rr_graph) {
           (!pb_edge->is_bus_mux())) {
         continue;
       }
+      const t_pb_graph_node* owner = pb_edge->bus_mux_owner();
       auto result = mux_indices.insert(
-        {pb_edge->interconnect->name, (int)bus_mux_names_.size()});
+        {{pb_edge->interconnect, owner}, (int)bus_muxes_.size()});
       if (result.second) {
-        bus_mux_names_.push_back(pb_edge->interconnect->name);
-        bus_mux_selected_sets_.push_back(-1);
-        mux_owners.push_back(pb_edge->bus_mux_owner());
+        bus_muxes_.push_back({pb_edge->interconnect, owner, {}, -1});
       }
-      VTR_ASSERT(mux_owners[result.first->second] == pb_edge->bus_mux_owner());
+      std::vector<int>& set_occ = bus_muxes_[result.first->second].set_occ;
+      if ((size_t)pb_edge->driver_set >= set_occ.size()) {
+        set_occ.resize(pb_edge->driver_set + 1, 0);
+      }
       edge_bus_muxes_[edge] = result.first->second;
       edge_bus_mux_sets_[edge] = pb_edge->driver_set;
       break;
@@ -1301,9 +1398,58 @@ void LbRouter::build_bus_mux_lookup(const LbRRGraph& lb_rr_graph) {
   }
 }
 
+void LbRouter::reset_bus_muxes() {
+  for (t_bus_mux& bus_mux : bus_muxes_) {
+    std::fill(bus_mux.set_occ.begin(), bus_mux.set_occ.end(), 0);
+    bus_mux.preferred_set = -1;
+  }
+  /* Same sequence for each block, so that results can be reproduced */
+  bus_mux_rand_.seed(1);
+}
+
+void LbRouter::update_bus_mux_preferred_sets(const int& iter) {
+  size_t max_num_sets = 0;
+  bool any_conflict = false;
+  for (t_bus_mux& bus_mux : bus_muxes_) {
+    max_num_sets = std::max(max_num_sets, bus_mux.set_occ.size());
+    if (!bus_mux.has_conflict()) {
+      continue;
+    }
+    any_conflict = true;
+    if (0 > bus_mux.preferred_set) {
+      /* First conflict: use the set that most of the bits use */
+      bus_mux.preferred_set =
+        std::max_element(bus_mux.set_occ.begin(), bus_mux.set_occ.end()) -
+        bus_mux.set_occ.begin();
+    } else {
+      /* Some bits cannot use the preferred set: try the next one. All the muxes
+       * move at once, so independent muxes do not wait for each other */
+      bus_mux.preferred_set =
+        (bus_mux.preferred_set + 1) % (int)bus_mux.set_occ.size();
+    }
+  }
+
+  /* Each mux with a conflict has tried its sets by now when the muxes are
+   * independent. If a conflict is left, the set that works for a mux depends on
+   * the set of another one, which may have no conflict itself. So move about
+   * half of the muxes in use to a random set */
+  if (!any_conflict || ((size_t)iter < max_num_sets + 2)) {
+    return;
+  }
+  for (t_bus_mux& bus_mux : bus_muxes_) {
+    bool in_use = std::any_of(bus_mux.set_occ.begin(), bus_mux.set_occ.end(),
+                              [](const int& occ) { return 0 < occ; });
+    if (in_use && (0 == (bus_mux_rand_() >> 16) % 2)) {
+      bus_mux.preferred_set =
+        (int)((bus_mux_rand_() >> 8) % bus_mux.set_occ.size());
+    }
+  }
+}
+
 void LbRouter::reset_explored_node_tb() {
   for (t_explored_node_stats& explored_node : explored_node_tb_) {
     explored_node.prev_index = LbRRNodeId::INVALID();
+    explored_node.prev_edge = LbRREdgeId::INVALID();
     explored_node.explored_id = UNDEFINED;
     explored_node.inet = NetId::INVALID();
     explored_node.enqueue_id = UNDEFINED;

@@ -370,8 +370,8 @@ static void build_physical_block_pin_interc_bitstream(
         }
         /* All the bits of the bus share a single selector, so all the bits
          * that repack routed through the mux must be routed from the same
-         * input. Repack follows the input set VPR used. A mux with no bit
-         * routed through it is not used. */
+         * input. Repack keeps them on one input set. A mux with no bit routed
+         * through it is not used. */
         mux_input_pin_id = size_t(DEFAULT_PATH_ID);
         t_pb_graph_pin* routed_bus_pin = nullptr;
         for (t_pb_graph_pin* bus_pin : bus_pins) {
