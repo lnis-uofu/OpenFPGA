@@ -5,6 +5,8 @@
 #include <set>
 #include <span>
 #include <string>
+#include <utility>
+#include <vector>
 
 /* Headers from vtrutil library */
 #include "vtr_assert.h"
@@ -25,6 +27,26 @@
 
 /* begin namespace openfpga */
 namespace openfpga {
+
+/* A sink of a net in the pb_route, and the pins on the way to it, in order from
+ * the source, that <pb_port_annotations> binds to physical pins */
+struct t_routed_sink {
+  t_pb_graph_pin* pin;
+  std::vector<t_pb_graph_pin*> annotated_pins;
+};
+
+/* Sinks of a net in the physical lb_rr_graph, and the nodes that the route to
+ * each sink must go through. Both have the same size */
+struct t_lb_net_sinks {
+  std::vector<LbRRNodeId> nodes;
+  std::vector<std::vector<LbRRNodeId>> waypoints;
+
+  void append(const t_lb_net_sinks& other) {
+    nodes.insert(nodes.end(), other.nodes.begin(), other.nodes.end());
+    waypoints.insert(waypoints.end(), other.waypoints.begin(),
+                     other.waypoints.end());
+  }
+};
 
 /***************************************************************************************
  * Try to find sink pb graph pins through walking through the fan-out edges from
@@ -116,15 +138,19 @@ static bool rec_direct_search_sink_pb_graph_pins(
  * - if it is not the end point of a routing tree, we visit the pb_route
  *   corresponds to the sink pin
  *
- * Note: when you call this function at the top-level, please provide an empty
- *vector of sink_pb_pins!!!
+ * The pins on the way which are annotated in <pb_port_annotations> are recorded
+ * for each sink.
+ *
+ * Note: when you call this function at the top-level, please provide empty
+ *vectors of annotated_pins and routed_sinks!!!
  ***************************************************************************************/
 static void rec_find_routed_sink_pb_graph_pins(
   const t_pb* pb, const t_pb_graph_pin* source_pb_pin,
   const AtomNetId& atom_net_id, const VprDeviceAnnotation& device_annotation,
   const std::map<const t_pb_graph_pin*, AtomNetId>& pb_pin_mapped_nets,
   std::span<t_pb_graph_pin* const> pb_graph_pin_lookup_from_index,
-  std::vector<t_pb_graph_pin*>& sink_pb_pins) {
+  const std::vector<t_pb_graph_pin*>& annotated_pins,
+  std::vector<t_routed_sink>& routed_sinks) {
   /* Bypass unused pins */
   if (0 == pb->pb_route.count(source_pb_pin->pin_count_in_cluster)) {
     return;
@@ -151,7 +177,7 @@ static void rec_find_routed_sink_pb_graph_pins(
      */
     if ((true == is_primitive_pb_type(sink_pb_pin->parent_node->pb_type)) &&
         (IN_PORT == sink_pb_pin->port->type)) {
-      sink_pb_pins.push_back(sink_pb_pin);
+      routed_sinks.push_back({sink_pb_pin, annotated_pins});
       continue;
     }
 
@@ -169,7 +195,7 @@ static void rec_find_routed_sink_pb_graph_pins(
         remapped_net = remapped_result->second;
       }
       if (atom_net_id == remapped_net) {
-        sink_pb_pins.push_back(sink_pb_pin);
+        routed_sinks.push_back({sink_pb_pin, annotated_pins});
       } else {
         VTR_ASSERT_SAFE(atom_net_id != remapped_net);
         bool found_actual_sink_pb_pin = false;
@@ -194,8 +220,9 @@ static void rec_find_routed_sink_pb_graph_pins(
               cand_sink_pb_pin_net = cand_remapped_result->second;
             }
             if (atom_net_id == cand_sink_pb_pin_net) {
-              sink_pb_pins.push_back(
-                const_cast<t_pb_graph_pin*>(cand_sink_pb_pin));
+              routed_sinks.push_back(
+                {const_cast<t_pb_graph_pin*>(cand_sink_pb_pin),
+                 annotated_pins});
               found_actual_sink_pb_pin = true;
               break;
             }
@@ -214,9 +241,14 @@ static void rec_find_routed_sink_pb_graph_pins(
   }
 
   for (t_pb_graph_pin* sink_pb_pin : sink_pb_pins_to_search) {
+    std::vector<t_pb_graph_pin*> next_annotated_pins = annotated_pins;
+    if (nullptr !=
+        device_annotation.annotated_physical_pb_graph_pin(sink_pb_pin)) {
+      next_annotated_pins.push_back(sink_pb_pin);
+    }
     rec_find_routed_sink_pb_graph_pins(
       pb, sink_pb_pin, atom_net_id, device_annotation, pb_pin_mapped_nets,
-      pb_graph_pin_lookup_from_index, sink_pb_pins);
+      pb_graph_pin_lookup_from_index, next_annotated_pins, routed_sinks);
   }
 }
 
@@ -224,13 +256,13 @@ static void rec_find_routed_sink_pb_graph_pins(
  * A wrapper for the recursive function rec_find_route_sink_pb_graph_pins(),
  * we ensure that we provide a clear sink node lists
  ***************************************************************************************/
-static std::vector<t_pb_graph_pin*> find_routed_pb_graph_pins_atom_net(
+static std::vector<t_routed_sink> find_routed_pb_graph_pins_atom_net(
   const t_pb* pb, const t_pb_graph_pin* source_pb_pin,
   const t_pb_graph_pin* packing_source_pb_pin, const AtomNetId& atom_net_id,
   const VprDeviceAnnotation& device_annotation,
   const std::map<const t_pb_graph_pin*, AtomNetId>& pb_pin_mapped_nets,
   std::span<t_pb_graph_pin* const> pb_graph_pin_lookup_from_index) {
-  std::vector<t_pb_graph_pin*> sink_pb_pins;
+  std::vector<t_routed_sink> routed_sinks;
 
   /* Try to directly search for sink pb_pins from the source_pb_pin,
    * which is the actual source pin to be routed from
@@ -238,24 +270,28 @@ static std::vector<t_pb_graph_pin*> find_routed_pb_graph_pins_atom_net(
    * VPR packer, but may not be the actual source!!!
    */
   if (true == source_pb_pin->parent_node->is_root()) {
+    std::vector<t_pb_graph_pin*> sink_pb_pins;
     bool direct_search_status =
       rec_direct_search_sink_pb_graph_pins(source_pb_pin, sink_pb_pins);
     if (true == direct_search_status) {
       VTR_ASSERT(!sink_pb_pins.empty());
-      /* We have find through direct searching, return now */
-      return sink_pb_pins;
+      /* We have find through direct searching, return now. The path is direct
+       * in every mode, so there is a single way to route it and annotated pins
+       * do not matter */
+      for (t_pb_graph_pin* sink_pb_pin : sink_pb_pins) {
+        routed_sinks.push_back({sink_pb_pin, {}});
+      }
+      return routed_sinks;
     }
-
-    /* Cannot find through direct searching, reset results */
+    /* Cannot find through direct searching */
     VTR_ASSERT_SAFE(false == direct_search_status);
-    sink_pb_pins.clear();
   }
 
   rec_find_routed_sink_pb_graph_pins(
     pb, packing_source_pb_pin, atom_net_id, device_annotation,
-    pb_pin_mapped_nets, pb_graph_pin_lookup_from_index, sink_pb_pins);
+    pb_pin_mapped_nets, pb_graph_pin_lookup_from_index, {}, routed_sinks);
 
-  return sink_pb_pins;
+  return routed_sinks;
 }
 
 /***************************************************************************************
@@ -457,13 +493,16 @@ static std::vector<int> find_pb_route_remapped_source_pb_pin(
  * Note that these sink pins belong to operating pb_graph_node,
  * we will find the associated physical pb_graph_node as well as physical pins
  * and then spot the nodes in lb_rr_graph
+ * The annotated pins on the way to a sink give the nodes that the route to the
+ * sink must go through
  ***************************************************************************************/
-static std::vector<LbRRNodeId> find_lb_net_physical_sink_lb_rr_nodes(
-  const LbRRGraph& lb_rr_graph, const std::vector<t_pb_graph_pin*>& sink_pins,
+static t_lb_net_sinks find_lb_net_physical_sink_lb_rr_nodes(
+  const LbRRGraph& lb_rr_graph, const std::vector<t_routed_sink>& routed_sinks,
   const VprDeviceAnnotation& device_annotation) {
-  std::vector<LbRRNodeId> sink_nodes;
+  t_lb_net_sinks lb_net_sinks;
 
-  for (t_pb_graph_pin* sink_pin : sink_pins) {
+  for (const t_routed_sink& routed_sink : routed_sinks) {
+    t_pb_graph_pin* sink_pin = routed_sink.pin;
     /* Find the physical pin */
     t_pb_graph_pin* physical_sink_pin = nullptr;
     if (true == sink_pin->parent_node->is_root()) {
@@ -501,17 +540,65 @@ static std::vector<LbRRNodeId> find_lb_net_physical_sink_lb_rr_nodes(
     }
     VTR_ASSERT(true == lb_rr_graph.valid_node_id(sink_lb_rr_node));
 
-    sink_nodes.push_back(sink_lb_rr_node);
+    lb_net_sinks.nodes.push_back(sink_lb_rr_node);
+
+    std::vector<LbRRNodeId> waypoints;
+    for (const t_pb_graph_pin* annotated_pin : routed_sink.annotated_pins) {
+      LbRRNodeId waypoint = lb_rr_graph.find_node(
+        e_lb_rr_type::INTERMEDIATE,
+        device_annotation.annotated_physical_pb_graph_pin(annotated_pin));
+      VTR_ASSERT(true == lb_rr_graph.valid_node_id(waypoint));
+      waypoints.push_back(waypoint);
+    }
+    lb_net_sinks.waypoints.push_back(waypoints);
   }
 
-  return sink_nodes;
+  return lb_net_sinks;
+}
+
+/***************************************************************************************
+ * Two operating pins may be bound to the same physical pin only if a block
+ * never uses both, e.g., when they are in different operating modes. Record
+ * the first operating pin and net that need each physical pin of a block, and
+ * return false if another net needs the same physical pin
+ ***************************************************************************************/
+static bool check_annotated_pins_conflict(
+  const std::vector<t_routed_sink>& routed_sinks, const AtomNetId& atom_net_id,
+  const AtomContext& atom_ctx, const VprDeviceAnnotation& device_annotation,
+  const std::string& block_name,
+  std::map<const t_pb_graph_pin*, std::pair<const t_pb_graph_pin*, AtomNetId>>&
+    physical_pin_uses) {
+  for (const t_routed_sink& routed_sink : routed_sinks) {
+    for (const t_pb_graph_pin* pin : routed_sink.annotated_pins) {
+      const t_pb_graph_pin* physical_pin =
+        device_annotation.annotated_physical_pb_graph_pin(pin);
+      auto result =
+        physical_pin_uses.insert({physical_pin, {pin, atom_net_id}});
+      const auto& [first_pin, first_net] = result.first->second;
+      if (first_net == atom_net_id) {
+        continue;
+      }
+      VTR_LOG_ERROR(
+        "Clustered block '%s': <pb_port_annotations> maps both pin '%s' (net "
+        "'%s') and pin '%s' (net '%s') to the physical pin '%s', which can "
+        "only carry one net.\n",
+        block_name.c_str(), first_pin->to_string().c_str(),
+        atom_ctx.netlist().net_name(first_net).c_str(),
+        pin->to_string().c_str(),
+        atom_ctx.netlist().net_name(atom_net_id).c_str(),
+        physical_pin->to_string().c_str());
+      return false;
+    }
+  }
+  return true;
 }
 
 /***************************************************************************************
  * Create nets to be routed, including the source nodes and terminals
  * And add them to the logical block router
+ * Return an error if two nets of the block need the same physical pin
  ***************************************************************************************/
-static void add_lb_router_nets(
+static int add_lb_router_nets(
   LbRouter& lb_router, t_logical_block_type_ptr lb_type,
   const LbRRGraph& lb_rr_graph, const AtomContext& atom_ctx,
   const VprDeviceAnnotation& device_annotation,
@@ -573,9 +660,14 @@ static void add_lb_router_nets(
     pb_pin_mapped_nets[pb_pin] = atom_net_id;
   }
 
+  /* The operating pin and the net that need each annotated physical pin */
+  std::map<const t_pb_graph_pin*, std::pair<const t_pb_graph_pin*, AtomNetId>>
+    physical_pin_uses;
+  const std::string& block_name = clustering_ctx.clb_nlist.block_name(block_id);
+
   /* Cache the sink nodes/routing traces for the global nets which is specifed
    * to be ignored on given pins */
-  std::map<AtomNetId, std::vector<LbRRNodeId>> ignored_global_net_sinks;
+  std::map<AtomNetId, t_lb_net_sinks> ignored_global_net_sinks;
   std::map<AtomNetId, bool> ignored_atom_nets;
   for (int j = 0; j < lb_type->pb_type->num_pins; j++) {
     /* Get the source pb_graph pin and find the rr_node in logical block routing
@@ -624,18 +716,19 @@ static void add_lb_router_nets(
 
       /* Find all the sink pins in the pb_route, we walk through the input pins
        * and find the pin  */
-      std::vector<t_pb_graph_pin*> sink_pb_graph_pins =
+      std::vector<t_routed_sink> routed_sinks =
         find_routed_pb_graph_pins_atom_net(
           pb, source_pb_pin, packing_source_pb_pin, atom_net_id,
           device_annotation, pb_pin_mapped_nets,
           pb_graph_pin_lookup_from_index);
-      std::vector<LbRRNodeId> sink_lb_rr_nodes =
-        find_lb_net_physical_sink_lb_rr_nodes(lb_rr_graph, sink_pb_graph_pins,
-                                              device_annotation);
-      VTR_ASSERT(sink_lb_rr_nodes.size() == sink_pb_graph_pins.size());
-      ignored_global_net_sinks[atom_net_id].insert(
-        ignored_global_net_sinks[atom_net_id].end(), sink_lb_rr_nodes.begin(),
-        sink_lb_rr_nodes.end());
+      if (!check_annotated_pins_conflict(routed_sinks, atom_net_id, atom_ctx,
+                                         device_annotation, block_name,
+                                         physical_pin_uses)) {
+        return CMD_EXEC_FATAL_ERROR;
+      }
+      ignored_global_net_sinks[atom_net_id].append(
+        find_lb_net_physical_sink_lb_rr_nodes(lb_rr_graph, routed_sinks,
+                                              device_annotation));
       ignored_atom_nets[atom_net_id] = true;
     }
   }
@@ -802,7 +895,7 @@ static void add_lb_router_nets(
      * */
     int pb_route_index;
     if (0 == pb_route_indices.size()) {
-      if (ignored_global_net_sinks[atom_net_id_to_route].empty()) {
+      if (ignored_global_net_sinks[atom_net_id_to_route].nodes.empty()) {
         VTR_LOGV(verbose, "Bypass routing due to no routing traces found\n");
         continue;
       } else {
@@ -827,38 +920,46 @@ static void add_lb_router_nets(
 
     /* Find all the sink pins in the pb_route, we walk through the input pins
      * and find the pin  */
-    std::vector<t_pb_graph_pin*> sink_pb_graph_pins =
+    std::vector<t_routed_sink> routed_sinks =
       find_routed_pb_graph_pins_atom_net(
         pb, source_pb_pin, packing_source_pb_pin, atom_net_id_to_route,
         device_annotation, pb_pin_mapped_nets, pb_graph_pin_lookup_from_index);
-    std::vector<LbRRNodeId> sink_lb_rr_nodes =
-      find_lb_net_physical_sink_lb_rr_nodes(lb_rr_graph, sink_pb_graph_pins,
-                                            device_annotation);
-    VTR_ASSERT(sink_lb_rr_nodes.size() == sink_pb_graph_pins.size());
+    if (!check_annotated_pins_conflict(routed_sinks, atom_net_id_to_route,
+                                       atom_ctx, device_annotation, block_name,
+                                       physical_pin_uses)) {
+      return CMD_EXEC_FATAL_ERROR;
+    }
+    t_lb_net_sinks lb_net_sinks = find_lb_net_physical_sink_lb_rr_nodes(
+      lb_rr_graph, routed_sinks, device_annotation);
 
     /* Output verbose messages for debugging only */
     VTR_LOGV(verbose, "Source node:\n\t%s -> %s\n",
              source_pb_pin->to_string().c_str(),
              source_pb_pin->to_string().c_str());
     VTR_LOGV(verbose, "Sink nodes:\n");
-    for (t_pb_graph_pin* sink_pb_pin : sink_pb_graph_pins) {
-      VTR_LOGV(verbose, "\t%s\n", sink_pb_pin->to_string().c_str());
+    for (const t_routed_sink& routed_sink : routed_sinks) {
+      VTR_LOGV(verbose, "\t%s\n", routed_sink.pin->to_string().c_str());
+      for (const t_pb_graph_pin* annotated_pin : routed_sink.annotated_pins) {
+        VTR_LOGV(
+          verbose, "\t\tthrough %s -> %s\n", annotated_pin->to_string().c_str(),
+          device_annotation.annotated_physical_pb_graph_pin(annotated_pin)
+            ->to_string()
+            .c_str());
+      }
     }
 
     /* Append sink nodes from ignored global net cache */
-    sink_lb_rr_nodes.insert(
-      sink_lb_rr_nodes.end(),
-      ignored_global_net_sinks[atom_net_id_to_route].begin(),
-      ignored_global_net_sinks[atom_net_id_to_route].end());
+    lb_net_sinks.append(ignored_global_net_sinks[atom_net_id_to_route]);
     VTR_LOGV(
       verbose,
       "Append %ld sinks from the routing traces of ignored global nets\n",
-      ignored_global_net_sinks[atom_net_id_to_route].size());
+      ignored_global_net_sinks[atom_net_id_to_route].nodes.size());
 
     /* Add the net */
-    add_lb_router_net_to_route(
-      lb_router, lb_rr_graph, std::vector<LbRRNodeId>(1, source_lb_rr_node),
-      sink_lb_rr_nodes, atom_ctx, atom_net_id_to_route);
+    add_lb_router_net_to_route(lb_router, lb_rr_graph,
+                               std::vector<LbRRNodeId>(1, source_lb_rr_node),
+                               lb_net_sinks.nodes, lb_net_sinks.waypoints,
+                               atom_ctx, atom_net_id_to_route);
 
     net_counter++;
   }
@@ -916,15 +1017,18 @@ static void add_lb_router_nets(
     VTR_ASSERT(AtomNetId::INVALID() != atom_net_id);
 
     /* Find all the sink pins in the pb_route */
-    std::vector<t_pb_graph_pin*> sink_pb_graph_pins =
+    std::vector<t_routed_sink> routed_sinks =
       find_routed_pb_graph_pins_atom_net(
         pb, physical_source_pb_pin, source_pb_pin, atom_net_id,
         device_annotation, pb_pin_mapped_nets, pb_graph_pin_lookup_from_index);
 
-    std::vector<LbRRNodeId> sink_lb_rr_nodes =
-      find_lb_net_physical_sink_lb_rr_nodes(lb_rr_graph, sink_pb_graph_pins,
-                                            device_annotation);
-    VTR_ASSERT(sink_lb_rr_nodes.size() == sink_pb_graph_pins.size());
+    if (!check_annotated_pins_conflict(routed_sinks, atom_net_id, atom_ctx,
+                                       device_annotation, block_name,
+                                       physical_pin_uses)) {
+      return CMD_EXEC_FATAL_ERROR;
+    }
+    t_lb_net_sinks lb_net_sinks = find_lb_net_physical_sink_lb_rr_nodes(
+      lb_rr_graph, routed_sinks, device_annotation);
 
     /* Printf for debugging only, may be enabled if verbose is enabled
      */
@@ -934,18 +1038,27 @@ static void add_lb_router_nets(
              source_pb_pin->to_string().c_str(),
              physical_source_pb_pin->to_string().c_str());
     VTR_LOGV(verbose, "Sink nodes:\n");
-    for (t_pb_graph_pin* sink_pb_pin : sink_pb_graph_pins) {
-      VTR_LOGV(verbose, "\t%s\n", sink_pb_pin->to_string().c_str());
+    for (const t_routed_sink& routed_sink : routed_sinks) {
+      VTR_LOGV(verbose, "\t%s\n", routed_sink.pin->to_string().c_str());
+      for (const t_pb_graph_pin* annotated_pin : routed_sink.annotated_pins) {
+        VTR_LOGV(
+          verbose, "\t\tthrough %s -> %s\n", annotated_pin->to_string().c_str(),
+          device_annotation.annotated_physical_pb_graph_pin(annotated_pin)
+            ->to_string()
+            .c_str());
+      }
     }
 
     /* Add the net */
-    add_lb_router_net_to_route(lb_router, lb_rr_graph,
-                               std::vector<LbRRNodeId>(1, source_lb_rr_node),
-                               sink_lb_rr_nodes, atom_ctx, atom_net_id);
+    add_lb_router_net_to_route(
+      lb_router, lb_rr_graph, std::vector<LbRRNodeId>(1, source_lb_rr_node),
+      lb_net_sinks.nodes, lb_net_sinks.waypoints, atom_ctx, atom_net_id);
     net_counter++;
   }
 
   VTR_LOGV(verbose, "Added %lu nets to be routed.\n", net_counter);
+
+  return CMD_EXEC_SUCCESS;
 }
 
 /***************************************************************************************
@@ -1175,11 +1288,14 @@ static int repack_cluster(const AtomContext& atom_ctx,
   LbRouter lb_router(lb_rr_graph, lgk_lb_type);
 
   /* Add nets to be routed with source and terminals */
-  add_lb_router_nets(
+  int status = add_lb_router_nets(
     lb_router, lgk_lb_type, lb_rr_graph, atom_ctx, device_annotation,
     clustering_ctx,
     const_cast<const VprClusteringAnnotation&>(clustering_annotation), block_id,
     options);
+  if (CMD_EXEC_SUCCESS != status) {
+    return status;
+  }
 
   /* Initialize the modes to expand routing trees with the physical modes in
    * device annotation This is a must-do before running the routeri in the
@@ -1348,6 +1464,10 @@ int pack_physical_pbs(const DeviceContext& device_ctx,
     atom_ctx, clustering_ctx,
     const_cast<const VprDeviceAnnotation&>(device_annotation),
     clustering_annotation, bitstream_annotation, bus_mux_selections, options);
+
+  if (CMD_EXEC_SUCCESS != status) {
+    return status;
+  }
 
   /* Annnotate wire LUTs that are ONLY created by repacker!!!
    * This is a MUST RUN!

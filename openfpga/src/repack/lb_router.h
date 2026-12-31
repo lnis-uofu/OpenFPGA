@@ -51,6 +51,9 @@ namespace openfpga {
  *lb_router.create_net_to_route(source_nodes, sink_nodes);
  *  // Add more nets
  *
+ *  // (Optional) Give the nodes that the route to a sink must go through
+ *  lb_router.set_net_sink_waypoints(net, isink, waypoints);
+ *
  *  // Initialize the modes to expand routing
  *  // This is a must-do before running the router in the purpose of
  *repacking!!! lb_router.set_physical_pb_modes(lb_rr_graph, device_annotation);
@@ -260,6 +263,14 @@ class LbRouter {
   void add_net_atom_pins(const NetId& net, const AtomPinId& src_pin,
                          const std::vector<AtomPinId>& terminal_pins);
 
+  /**
+   * Give the nodes that the route from a source of the net to one of its
+   * terminals must go through, in this order. A terminal is identified by its
+   * index in the terminals of create_net_to_route()
+   */
+  void set_net_sink_waypoints(const NetId& net, const size_t& isink,
+                              const std::vector<LbRRNodeId>& waypoints);
+
   /* TODO: Initialize all the modes in routing status with the mode set in pb
    * This is function used for general purpose packing
    */
@@ -298,6 +309,15 @@ class LbRouter {
 
   bool route_has_conflict(const LbRRGraph& lb_rr_graph, t_trace* rt) const;
 
+  /* Find the nodes from the root of a routing trace to a given node. Return
+   * false if the node is not in the trace */
+  bool rec_find_trace_path(const t_trace* trace, const LbRRNodeId& node,
+                           std::vector<LbRRNodeId>& path) const;
+
+  /* Check that the route to each sink goes through the waypoints of the sink */
+  bool check_sink_waypoints(const LbRRGraph& lb_rr_graph,
+                            const AtomNetlist& atom_nlist) const;
+
   /* Recursively find all the nodes in the trace */
   void rec_collect_trace_nodes(const t_trace* trace,
                                std::vector<LbRRNodeId>& routed_nodes) const;
@@ -330,7 +350,11 @@ class LbRouter {
   void add_source_to_rt(const NetId& inet, const size_t& isrc);
   void expand_rt_rec(t_trace* rt, const LbRRNodeId& prev_index,
                      const NetId& irt_net, const int& explore_id_index);
-  void expand_rt(const NetId& inet, const NetId& irt_net, const size_t& isrc);
+  /* Start a search from the part of the route tree at and below a node. The
+   * search cannot use the rest of the tree */
+  void expand_rt(const NetId& inet, const NetId& irt_net, const size_t& isrc,
+                 const LbRRNodeId& from_node);
+  void block_rt_rec(const t_trace* rt, const LbRRNodeId& except_node);
   void expand_edges(const LbRRGraph& lb_rr_graph, t_mode* mode,
                     const LbRRNodeId& cur_inode, float cur_cost,
                     int net_fanout);
@@ -342,8 +366,28 @@ class LbRouter {
   bool try_expand_nodes(const AtomNetlist& atom_nlist,
                         const LbRRGraph& lb_rr_graph, const NetId& lb_net,
                         t_expansion_node& exp_node, const int& isrc,
-                        const int& itarget, const bool& try_other_modes,
-                        const bool& verbosity);
+                        const int& isink, const LbRRNodeId& target_node,
+                        const bool& try_other_modes, const bool& verbosity);
+
+  /* Route from the part of the route tree at and below a node to a target */
+  bool try_route_segment(const LbRRGraph& lb_rr_graph,
+                         const AtomNetlist& atom_nlist, const NetId& net_idx,
+                         t_expansion_node& exp_node, const size_t& isrc,
+                         const size_t& isink, const LbRRNodeId& from_node,
+                         const LbRRNodeId& target_node, const bool& verbosity);
+
+  /* Route the sinks of a net which are not routed yet from a source. If a sink
+   * with waypoints fails because of the other sinks, try other orders */
+  void route_net_sinks(const LbRRGraph& lb_rr_graph,
+                       const AtomNetlist& atom_nlist, const NetId& net_idx,
+                       t_expansion_node& exp_node, const size_t& isrc,
+                       std::vector<bool>& sink_routed, const bool& verbosity);
+
+  /* Route from a source to a sink through the waypoints of the sink */
+  bool try_route_sink(const LbRRGraph& lb_rr_graph,
+                      const AtomNetlist& atom_nlist, const NetId& net_idx,
+                      t_expansion_node& exp_node, const size_t& isrc,
+                      const size_t& isink, const bool& verbosity);
 
   bool try_route_net(
     const LbRRGraph& lb_rr_graph, const AtomNetlist& atom_nlist,
@@ -398,6 +442,11 @@ class LbRouter {
 
   /* end points of the intra_lb_net */
   vtr::vector<NetId, std::vector<LbRRNodeId>> lb_net_sinks_;
+
+  /* Nodes that the route to each sink must go through, in order from the
+   * source: [net][sink][0..num_waypoints-1] */
+  vtr::vector<NetId, std::vector<std::vector<LbRRNodeId>>>
+    lb_net_sink_waypoints_;
 
   /* Route tree head for each source of each net */
   vtr::vector<NetId, std::vector<t_trace*>> lb_net_rt_trees_;

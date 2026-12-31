@@ -3,6 +3,8 @@
  ******************************************************************************/
 #include "lb_router.h"
 
+#include <algorithm>
+
 #include "lb_rr_graph_utils.h"
 #include "pb_type_graph.h"
 #include "pb_type_utils.h"
@@ -163,6 +165,60 @@ bool LbRouter::route_has_conflict(const LbRRGraph& lb_rr_graph,
   return false;
 }
 
+bool LbRouter::rec_find_trace_path(const t_trace* trace, const LbRRNodeId& node,
+                                   std::vector<LbRRNodeId>& path) const {
+  path.push_back(trace->current_node);
+  if (trace->current_node == node) {
+    return true;
+  }
+  for (const t_trace& next : trace->next_nodes) {
+    if (rec_find_trace_path(&next, node, path)) {
+      return true;
+    }
+  }
+  path.pop_back();
+  return false;
+}
+
+bool LbRouter::check_sink_waypoints(const LbRRGraph& lb_rr_graph,
+                                    const AtomNetlist& atom_nlist) const {
+  bool valid = true;
+  for (const NetId& net : lb_net_ids_) {
+    for (size_t isink = 0; isink < lb_net_sinks_[net].size(); ++isink) {
+      const std::vector<LbRRNodeId>& waypoints =
+        lb_net_sink_waypoints_[net][isink];
+      if (waypoints.empty()) {
+        continue;
+      }
+      std::vector<LbRRNodeId> path;
+      for (const t_trace* rt_tree : lb_net_rt_trees_[net]) {
+        if ((nullptr != rt_tree) &&
+            rec_find_trace_path(rt_tree, lb_net_sinks_[net][isink], path)) {
+          break;
+        }
+      }
+      /* The waypoints must be on the path in the given order */
+      auto path_it = path.begin();
+      for (const LbRRNodeId& waypoint : waypoints) {
+        path_it = std::find(path_it, path.end(), waypoint);
+        if (path_it == path.end()) {
+          VTR_LOG_ERROR(
+            "The route of net '%s' to pin '%s' does not go through pin "
+            "'%s'\n",
+            atom_nlist.net_name(lb_net_atom_net_ids_[net]).c_str(),
+            lb_rr_graph.node_pb_graph_pin(lb_net_sinks_[net][isink])
+              ->to_string()
+              .c_str(),
+            lb_rr_graph.node_pb_graph_pin(waypoint)->to_string().c_str());
+          valid = false;
+          break;
+        }
+      }
+    }
+  }
+  return valid;
+}
+
 void LbRouter::rec_collect_trace_nodes(
   const t_trace* trace, std::vector<LbRRNodeId>& routed_nodes) const {
   if (routed_nodes.end() == std::find(routed_nodes.begin(), routed_nodes.end(),
@@ -201,6 +257,7 @@ LbRouter::NetId LbRouter::create_net_to_route(
 
   lb_net_sources_.push_back(sources);
   lb_net_sinks_.push_back(terminals);
+  lb_net_sink_waypoints_.emplace_back(terminals.size());
   lb_net_rt_trees_.push_back(std::vector<t_trace*>(sources.size(), nullptr));
 
   return net;
@@ -217,6 +274,14 @@ void LbRouter::add_net_atom_pins(const NetId& net, const AtomPinId& src_pin,
   VTR_ASSERT(true == valid_net_id(net));
   lb_net_atom_sink_pins_[net] = terminal_pins;
   lb_net_atom_source_pins_[net] = std::vector<AtomPinId>(1, src_pin);
+}
+
+void LbRouter::set_net_sink_waypoints(
+  const NetId& net, const size_t& isink,
+  const std::vector<LbRRNodeId>& waypoints) {
+  VTR_ASSERT(true == valid_net_id(net));
+  VTR_ASSERT(isink < lb_net_sink_waypoints_[net].size());
+  lb_net_sink_waypoints_[net][isink] = waypoints;
 }
 
 void LbRouter::set_physical_pb_modes(
@@ -259,6 +324,143 @@ void LbRouter::set_bus_mux_selections(
   }
 }
 
+bool LbRouter::try_route_segment(
+  const LbRRGraph& lb_rr_graph, const AtomNetlist& atom_nlist,
+  const NetId& net_idx, t_expansion_node& exp_node, const size_t& isrc,
+  const size_t& isink, const LbRRNodeId& from_node,
+  const LbRRNodeId& target_node, const bool& verbosity) {
+  pq_.clear();
+
+  /* Get lowest cost next node, repeat until a path is found or if it is
+   * impossible to route */
+  expand_rt(net_idx, net_idx, isrc, from_node);
+
+  /* If we managed to expand the nodes to the target, routing for this target is
+   * done. If not, we failed in routing. Therefore, the output of
+   * try_expand_nodes() is inverted
+   */
+  bool routed =
+    !try_expand_nodes(atom_nlist, lb_rr_graph, net_idx, exp_node, isrc, isink,
+                      target_node, mode_status_.expand_all_modes, verbosity);
+
+  /* Do not retry by expanding all the modes: the graph has only the physical
+   * modes when repacking */
+
+  if (true == routed) {
+    /* Target is routed, add this to the route tree, clear data structures, and
+     * keep going */
+    VTR_ASSERT(exp_node.node_index == target_node);
+    routed =
+      !add_to_rt(lb_net_rt_trees_[net_idx][isrc], exp_node.node_index, net_idx);
+  }
+
+  if (false == routed) {
+    VTR_LOGV(verbosity,
+             "Routing was impossible from source pin '%s' to pin '%s'!\n",
+             lb_rr_graph.node_pb_graph_pin(lb_net_sources_[net_idx][isrc])
+               ->to_string()
+               .c_str(),
+             lb_rr_graph.node_pb_graph_pin(target_node)->to_string().c_str());
+  } else if (mode_status_.expand_all_modes) {
+    routed = !route_has_conflict(lb_rr_graph, lb_net_rt_trees_[net_idx][isrc]);
+    if (false == routed) {
+      VTR_LOGV(verbosity, "Routing was impossible due to modes!\n");
+    }
+  }
+
+  /* Increment explored node indices only when routing is successful */
+  if (true == routed) {
+    explore_id_index_++;
+    if (explore_id_index_ > 2000000000) {
+      /* overflow protection */
+      for (const LbRRNodeId& id : lb_rr_graph.nodes()) {
+        explored_node_tb_[id].explored_id = UNDEFINED;
+        explored_node_tb_[id].enqueue_id = UNDEFINED;
+        explore_id_index_ = 1;
+      }
+    }
+  } else {
+    /* Route failed, reset the explore id index */
+    reset_explored_node_tb();
+    for (const LbRRNodeId& id : lb_rr_graph.nodes()) {
+      explored_node_tb_[id].explored_id = UNDEFINED;
+      explored_node_tb_[id].enqueue_id = UNDEFINED;
+      explore_id_index_ = 1;
+    }
+  }
+
+  return routed;
+}
+
+bool LbRouter::try_route_sink(const LbRRGraph& lb_rr_graph,
+                              const AtomNetlist& atom_nlist,
+                              const NetId& net_idx, t_expansion_node& exp_node,
+                              const size_t& isrc, const size_t& isink,
+                              const bool& verbosity) {
+  /* Route to each waypoint in turn. Each part starts at or below the previous
+   * waypoint, so that the sink is reached through all of them. A waypoint may
+   * already be in the tree, when another sink shares it */
+  LbRRNodeId from_node = lb_net_sources_[net_idx][isrc];
+  for (const LbRRNodeId& waypoint : lb_net_sink_waypoints_[net_idx][isink]) {
+    if (false == try_route_segment(lb_rr_graph, atom_nlist, net_idx, exp_node,
+                                   isrc, isink, from_node, waypoint,
+                                   verbosity)) {
+      return false;
+    }
+    from_node = waypoint;
+  }
+  return try_route_segment(lb_rr_graph, atom_nlist, net_idx, exp_node, isrc,
+                           isink, from_node, lb_net_sinks_[net_idx][isink],
+                           verbosity);
+}
+
+void LbRouter::route_net_sinks(const LbRRGraph& lb_rr_graph,
+                               const AtomNetlist& atom_nlist,
+                               const NetId& net_idx, t_expansion_node& exp_node,
+                               const size_t& isrc,
+                               std::vector<bool>& sink_routed,
+                               const bool& verbosity) {
+  std::vector<size_t> sinks_to_route;
+  bool has_waypoints = false;
+  for (size_t isink = 0; isink < sink_routed.size(); ++isink) {
+    /* Skip routed sinks */
+    if (true == sink_routed[isink]) {
+      continue;
+    }
+    sinks_to_route.push_back(isink);
+    has_waypoints |= !lb_net_sink_waypoints_[net_idx][isink].empty();
+  }
+
+  /* A sink can take a node that another sink needs below its waypoints. Then
+   * the other sink cannot be routed, although there is a route for both of
+   * them. In this case, start again with the sink that failed. The number of
+   * tries is limited to the number of sinks */
+  for (size_t itry = 0; itry < sinks_to_route.size(); ++itry) {
+    auto failed_sink = sinks_to_route.end();
+    for (auto it = sinks_to_route.begin(); it != sinks_to_route.end(); ++it) {
+      sink_routed[*it] = try_route_sink(lb_rr_graph, atom_nlist, net_idx,
+                                        exp_node, isrc, *it, verbosity);
+      if ((false == sink_routed[*it]) && has_waypoints) {
+        failed_sink = it;
+        break;
+      }
+    }
+    /* A sink that cannot be routed on its own cannot be routed at all */
+    if ((failed_sink == sinks_to_route.end()) ||
+        (failed_sink == sinks_to_route.begin()) ||
+        (itry + 1 == sinks_to_route.size())) {
+      return;
+    }
+    for (const size_t& isink : sinks_to_route) {
+      sink_routed[isink] = false;
+    }
+    std::rotate(sinks_to_route.begin(), failed_sink, failed_sink + 1);
+    free_net_rt(lb_net_rt_trees_[net_idx][isrc]);
+    lb_net_rt_trees_[net_idx][isrc] = nullptr;
+    add_source_to_rt(net_idx, isrc);
+  }
+}
+
 bool LbRouter::try_route_net(
   const LbRRGraph& lb_rr_graph, const AtomNetlist& atom_nlist,
   const NetId& net_idx, t_expansion_node& exp_node,
@@ -292,98 +494,8 @@ bool LbRouter::try_route_net(
     add_source_to_rt(net_idx, isrc);
 
     /* Route each sink of net */
-    for (size_t isink = 0; isink < lb_net_sinks_[net_idx].size(); ++isink) {
-      /* Skip routed nets */
-      if (true == sink_routed[isink]) {
-        continue;
-      }
-
-      pq_.clear();
-
-      /* Get lowest cost next node, repeat until a path is found or if it is
-       * impossible to route */
-      expand_rt(net_idx, net_idx, isrc);
-
-      /* If we managed to expand the nodes to the sink, routing for this sink is
-       * done. If not, we failed in routing. Therefore, the output of
-       * try_expand_nodes() is inverted
-       */
-      sink_routed[isink] =
-        !try_expand_nodes(atom_nlist, lb_rr_graph, net_idx, exp_node, isrc,
-                          isink, mode_status_.expand_all_modes, verbosity);
-
-      /* TODO: Debug codes, to be removed
-      if (true == sink_routed[isink]) {
-        VTR_LOGV(verbosity,
-                 "Succeed to expand routing tree from source pin '%s' to sink
-      pin '%s'!\n",
-                 lb_rr_graph.node_pb_graph_pin(lb_net_sources_[net_idx][isrc])->to_string().c_str(),
-                 lb_rr_graph.node_pb_graph_pin(lb_net_sinks_[net_idx][isink])->to_string().c_str());
-      }
-       */
-
-      /* IMPORTANT: We do not need expand all the modes for physical repack
-      if (false == sink_routed[isink] && false == mode_status_.expand_all_modes)
-      { mode_status_.try_expand_all_modes = true; mode_status_.expand_all_modes
-      = true; continue;
-      }
-       */
-
-      if (exp_node.node_index == lb_net_sinks_[net_idx][isink]) {
-        /* Net terminal is routed, add this to the route tree, clear data
-         * structures, and keep going */
-        sink_routed[isink] = !add_to_rt(lb_net_rt_trees_[net_idx][isrc],
-                                        exp_node.node_index, net_idx);
-      }
-
-      if (false == sink_routed[isink]) {
-        VTR_LOGV(
-          verbosity,
-          "Routing was impossible from source pin '%s' to sink pin '%s'!\n",
-          lb_rr_graph.node_pb_graph_pin(lb_net_sources_[net_idx][isrc])
-            ->to_string()
-            .c_str(),
-          lb_rr_graph.node_pb_graph_pin(lb_net_sinks_[net_idx][isink])
-            ->to_string()
-            .c_str());
-      } else if (mode_status_.expand_all_modes) {
-        sink_routed[isink] =
-          !route_has_conflict(lb_rr_graph, lb_net_rt_trees_[net_idx][isrc]);
-        if (false == sink_routed[isink]) {
-          VTR_LOGV(verbosity, "Routing was impossible due to modes!\n");
-        }
-      }
-
-      /*
-      if (true == sink_routed[isink]) {
-        VTR_LOGV(verbosity,
-                 "Routing succeeded from source pin '%s' to sink pin '%s'!\n",
-                 lb_rr_graph.node_pb_graph_pin(lb_net_sources_[net_idx][isrc])->to_string().c_str(),
-                 lb_rr_graph.node_pb_graph_pin(lb_net_sinks_[net_idx][isink])->to_string().c_str());
-      }
-       */
-
-      /* Increment explored node indices only when routing is successful */
-      if (true == sink_routed[isink]) {
-        explore_id_index_++;
-        if (explore_id_index_ > 2000000000) {
-          /* overflow protection */
-          for (const LbRRNodeId& id : lb_rr_graph.nodes()) {
-            explored_node_tb_[id].explored_id = UNDEFINED;
-            explored_node_tb_[id].enqueue_id = UNDEFINED;
-            explore_id_index_ = 1;
-          }
-        }
-      } else {
-        /* Route failed, reset the explore id index */
-        reset_explored_node_tb();
-        for (const LbRRNodeId& id : lb_rr_graph.nodes()) {
-          explored_node_tb_[id].explored_id = UNDEFINED;
-          explored_node_tb_[id].enqueue_id = UNDEFINED;
-          explore_id_index_ = 1;
-        }
-      }
-    }
+    route_net_sinks(lb_rr_graph, atom_nlist, net_idx, exp_node, isrc,
+                    sink_routed, verbosity);
 
     /* If any sinks are managed to be routed, we will try to save(commit)
      * results to route tree. During this process, we will check if there is any
@@ -499,12 +611,31 @@ bool LbRouter::try_route(const LbRRGraph& lb_rr_graph,
           lb_rr_graph.node_pb_graph_pin(lb_net_sinks_[NetId(inet)][isink])
             ->to_string()
             .c_str());
+        for (const LbRRNodeId& waypoint :
+             lb_net_sink_waypoints_[NetId(inet)][isink]) {
+          VTR_LOG("\t\t\tthrough %s\n",
+                  lb_rr_graph.node_pb_graph_pin(waypoint)->to_string().c_str());
+        }
       }
       VTR_LOG("Please check your architecture XML to see if it is routable\n");
+      if (std::any_of(lb_net_sink_waypoints_[NetId(inet)].begin(),
+                      lb_net_sink_waypoints_[NetId(inet)].end(),
+                      [](const std::vector<LbRRNodeId>& waypoints) {
+                        return !waypoints.empty();
+                      })) {
+        VTR_LOG(
+          "The pins listed with 'through' are given by the "
+          "<pb_port_annotations> of the OpenFPGA architecture. Please check "
+          "that the physical mode has a path through them\n");
+      }
 
       is_routed_ = false;
     }
     pres_con_fac_ *= params_.pres_fac_mult;
+  }
+
+  if (is_routed_ && (false == check_sink_waypoints(lb_rr_graph, atom_nlist))) {
+    is_routed_ = false;
   }
 
   /* TODO:
@@ -783,12 +914,31 @@ void LbRouter::expand_rt_rec(t_trace* rt, const LbRRNodeId& prev_index,
   }
 }
 
+void LbRouter::block_rt_rec(const t_trace* rt, const LbRRNodeId& except_node) {
+  if (rt->current_node == except_node) {
+    return;
+  }
+  /* Neither add the node to the queue nor expand it during this search */
+  t_explored_node_stats& explored_node = explored_node_tb_[rt->current_node];
+  explored_node.explored_id = explore_id_index_;
+  explored_node.enqueue_id = explore_id_index_;
+  explored_node.enqueue_cost = 0;
+
+  for (const t_trace& next : rt->next_nodes) {
+    block_rt_rec(&next, except_node);
+  }
+}
+
 void LbRouter::expand_rt(const NetId& inet, const NetId& irt_net,
-                         const size_t& isrc) {
+                         const size_t& isrc, const LbRRNodeId& from_node) {
   VTR_ASSERT(pq_.empty());
 
-  expand_rt_rec(lb_net_rt_trees_[inet][isrc], LbRRNodeId::INVALID(), irt_net,
-                explore_id_index_);
+  t_trace* rt = lb_net_rt_trees_[inet][isrc];
+  t_trace* from_rt = find_node_in_rt(rt, from_node);
+  VTR_ASSERT(nullptr != from_rt);
+
+  block_rt_rec(rt, from_node);
+  expand_rt_rec(from_rt, LbRRNodeId::INVALID(), irt_net, explore_id_index_);
 }
 
 void LbRouter::expand_edges(const LbRRGraph& lb_rr_graph, t_mode* mode,
@@ -959,7 +1109,8 @@ void LbRouter::expand_node_all_modes(const LbRRGraph& lb_rr_graph,
 bool LbRouter::try_expand_nodes(const AtomNetlist& atom_nlist,
                                 const LbRRGraph& lb_rr_graph,
                                 const NetId& lb_net, t_expansion_node& exp_node,
-                                const int& isrc, const int& itarget,
+                                const int& isrc, const int& isink,
+                                const LbRRNodeId& target_node,
                                 const bool& try_other_modes,
                                 const bool& verbosity) {
   bool is_impossible = false;
@@ -973,15 +1124,14 @@ bool LbRouter::try_expand_nodes(const AtomNetlist& atom_nlist,
         // Print detailed debug info
         AtomNetId net_id = lb_net_atom_net_ids_[lb_net];
         AtomPinId driver_pin = lb_net_atom_source_pins_[lb_net][isrc];
-        AtomPinId sink_pin = lb_net_atom_sink_pins_[lb_net][itarget];
+        AtomPinId sink_pin = lb_net_atom_sink_pins_[lb_net][isink];
         LbRRNodeId driver_rr_node = lb_net_sources_[lb_net][isrc];
-        LbRRNodeId sink_rr_node = lb_net_sinks_[lb_net][itarget];
 
         VTR_LOG(
           "\t\t\tNo possible routing path from %s to %s: needed for net '%s' "
           "from net pin '%s'",
           describe_lb_rr_node(lb_rr_graph, driver_rr_node).c_str(),
-          describe_lb_rr_node(lb_rr_graph, sink_rr_node).c_str(),
+          describe_lb_rr_node(lb_rr_graph, target_node).c_str(),
           atom_nlist.net_name(net_id).c_str(),
           atom_nlist.pin_name(driver_pin).c_str());
         VTR_LOGV(sink_pin, " to net pin '%s'",
@@ -1000,7 +1150,7 @@ bool LbRouter::try_expand_nodes(const AtomNetlist& atom_nlist,
          */
         explored_node_tb_[exp_inode].explored_id = explore_id_index_;
         explored_node_tb_[exp_inode].prev_index = exp_node.prev_index;
-        if (exp_inode != lb_net_sinks_[lb_net][itarget]) {
+        if (exp_inode != target_node) {
           if (!try_other_modes) {
             expand_node(lb_rr_graph, exp_node, lb_net_sinks_[lb_net].size());
           } else {
@@ -1010,8 +1160,7 @@ bool LbRouter::try_expand_nodes(const AtomNetlist& atom_nlist,
         }
       }
     }
-  } while (exp_node.node_index != lb_net_sinks_[lb_net][itarget] &&
-           !is_impossible);
+  } while (exp_node.node_index != target_node && !is_impossible);
 
   return is_impossible;
 }
@@ -1068,6 +1217,26 @@ bool LbRouter::check_net(const LbRRGraph& lb_rr_graph,
                      "Net '%lu' has invalid sink node in lb_rr_graph.\n",
                      size_t(net));
       return false;
+    }
+  }
+
+  /* A waypoint is a pin between the source and the sink */
+  if (lb_net_sink_waypoints_[net].size() != lb_net_sinks_[net].size()) {
+    VTR_LOGF_ERROR(__FILE__, __LINE__,
+                   "Net '%lu' has unmatched waypoints and terminals.\n",
+                   size_t(net));
+    return false;
+  }
+  for (const std::vector<LbRRNodeId>& waypoints : lb_net_sink_waypoints_[net]) {
+    for (const LbRRNodeId& node : waypoints) {
+      if ((false == lb_rr_graph.valid_node_id(node)) ||
+          (e_lb_rr_type::INTERMEDIATE != lb_rr_graph.node_type(node)) ||
+          (nullptr == lb_rr_graph.node_pb_graph_pin(node))) {
+        VTR_LOGF_ERROR(__FILE__, __LINE__,
+                       "Net '%lu' has invalid waypoint node in lb_rr_graph.\n",
+                       size_t(net));
+        return false;
+      }
     }
   }
 
@@ -1168,6 +1337,7 @@ void LbRouter::clear_nets() {
   lb_net_atom_sink_pins_.clear();
   lb_net_sources_.clear();
   lb_net_sinks_.clear();
+  lb_net_sink_waypoints_.clear();
   lb_net_rt_trees_.clear();
 }
 
