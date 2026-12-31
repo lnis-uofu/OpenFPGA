@@ -41,8 +41,10 @@ run-task fpga_bitstream/repack_wire_lut_strong $@
 run-task fpga_bitstream/repack_wire_lut_feedback $@
 run-task fpga_bitstream/repack_ignore_nets $@
 
-echo -e "Testing repacker capability in following VPR's input set on bus-based muxes";
+echo -e "Testing repacker capability in keeping bus-based muxes on one input set";
 run-task fpga_bitstream/repack_bus_mux $@
+run-task fpga_bitstream/repack_bus_mux_direct $@
+run-task fpga_bitstream/repack_bus_mux_search $@
 run-task fpga_bitstream/repack_bus_mux_feedback $@
 
 echo -e "Testing overloading parameters from eblif";

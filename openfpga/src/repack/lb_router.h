@@ -6,7 +6,8 @@
  *******************************************************************/
 #include <map>
 #include <queue>
-#include <string>
+#include <random>
+#include <set>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -35,6 +36,8 @@ namespace openfpga {
  *     Users must do it OUTSIDE this object!!!
  *   - This router supports multiple sources for single net
  *     which is more capable the original VPR lb_router
+ *   - This router keeps each bus-based mux on a single input set, since all
+ *     its bits share one select
  *
  * How to use the router:
  *
@@ -57,10 +60,6 @@ namespace openfpga {
  *  // Initialize the modes to expand routing
  *  // This is a must-do before running the router in the purpose of
  *repacking!!! lb_router.set_physical_pb_modes(lb_rr_graph, device_annotation);
- *
- *  // Give the input set VPR used on each bus-based mux; a bus-based mux
- *  // not given is not used
- *  lb_router.set_bus_mux_selections(selections);
  *
  *  // Run the router
  *  bool route_success = lb_router.try_route(lb_rr_graph, atom_ctx.nlist,
@@ -115,6 +114,8 @@ class LbRouter {
    ***************************************************************************/
   struct t_trace {
     LbRRNodeId current_node; /* current t_lb_type_rr_node used by net */
+    LbRREdgeId prev_edge; /* edge that drives current node; invalid for a source
+                           */
     std::vector<t_trace>
       next_nodes; /* index of previous edge that drives current node */
   };
@@ -137,11 +138,13 @@ class LbRouter {
                               expansion node represents */
     LbRRNodeId prev_index; /* Index of logic cluster_ctx.blocks rr node that
                               drives this expansion node */
+    LbRREdgeId prev_edge;  /* Edge from prev_index to this expansion node */
     float cost;
 
     t_expansion_node() {
       node_index = LbRRNodeId::INVALID();
       prev_index = LbRRNodeId::INVALID();
+      prev_edge = LbRREdgeId::INVALID();
       cost = 0;
     }
   };
@@ -162,6 +165,7 @@ class LbRouter {
    ***************************************************************************/
   struct t_explored_node_stats {
     LbRRNodeId prev_index; /* Prevous node that drives this one */
+    LbRREdgeId prev_edge;  /* Edge from the previous node to this one */
     int explored_id; /* ID used to determine if this node has been explored */
     NetId inet;      /* net index of route tree */
     int enqueue_id;  /* ID used ot determine if this node has been pushed on
@@ -170,11 +174,26 @@ class LbRouter {
 
     t_explored_node_stats() noexcept {
       prev_index = LbRRNodeId::INVALID();
+      prev_edge = LbRREdgeId::INVALID();
       explored_id = UNDEFINED;
       enqueue_id = UNDEFINED;
       inet = NetId::INVALID();
       enqueue_cost = 0;
     }
+  };
+
+  /**************************************************************************
+   * A bus-based mux of the routing resource graph and the status of its input
+   * sets. All its bits share one select, so all of them must use the same set
+   ***************************************************************************/
+  struct t_bus_mux {
+    const t_interconnect* interconnect;
+    const t_pb_graph_node* pb_graph_node; /* node whose mode has the mux */
+    std::vector<int> set_occ; /* [0..num_sets-1] number of bits using the set */
+    int preferred_set;        /* set that the bits should use; -1 if any */
+
+    /* Return true if the bits use different input sets */
+    bool has_conflict() const;
   };
 
   /**************************************************************************
@@ -282,11 +301,6 @@ class LbRouter {
   void set_physical_pb_modes(const LbRRGraph& lb_rr_graph,
                              const VprDeviceAnnotation& device_annotation);
 
-  /* Give the input set VPR used on each bus-based mux, by mux name. The router
-   * only uses that input set, and does not use a bus-based mux VPR did not use.
-   */
-  void set_bus_mux_selections(const std::map<std::string, int>& selections);
-
   /**
    * Perform routing algorithm on a given logical tile routing resource graph
    * Note: the lb_rr_graph must be the same as you initilized the router!!!
@@ -300,6 +314,18 @@ class LbRouter {
    * resource graph
    */
   bool is_route_success(const LbRRGraph& lb_rr_graph) const;
+
+  /* Cost of using an edge, on top of its intrinsic cost, to keep the bits of a
+   * bus-based mux on one input set */
+  float bus_mux_edge_cost(const LbRREdgeId& edge) const;
+
+  /* Report the bus-based muxes whose bits use different input sets, with the
+   * nets on each set */
+  void report_bus_mux_conflicts(const LbRRGraph& lb_rr_graph,
+                                const AtomNetlist& atom_nlist) const;
+  void rec_find_bus_mux_set_nets(
+    const t_trace* trace, const int& imux, const AtomNetId& atom_net,
+    std::map<int, std::set<AtomNetId>>& set_nets) const;
 
   /**
    * Try to find a node in the routing traces recursively
@@ -413,6 +439,10 @@ class LbRouter {
  private: /* Private initializer and cleaner */
   /* Find the bus-based mux and input set of each edge */
   void build_bus_mux_lookup(const LbRRGraph& lb_rr_graph);
+  void reset_bus_muxes();
+  /* Choose the input sets that bus-based muxes should use in the next iteration
+   * when the bits of some muxes use different sets */
+  void update_bus_mux_preferred_sets(const int& iter);
   void reset_explored_node_tb();
   void reset_net_rt();
   void reset_routing_status();
@@ -491,10 +521,13 @@ class LbRouter {
   /* current congestion factor */
   float pres_con_fac_;
 
-  /* Bus-based muxes of the routing resource graph: their names and the input
-   * set VPR used on each (-1 if VPR did not use the mux) */
-  std::vector<std::string> bus_mux_names_;
-  std::vector<int> bus_mux_selected_sets_;
+  /* Bus-based muxes of the routing resource graph */
+  std::vector<t_bus_mux> bus_muxes_;
+  /* Random numbers to choose input sets, seeded for each block */
+  std::minstd_rand bus_mux_rand_;
+  /* First iteration in which the bits of a bus-based mux used different input
+   * sets; -1 if there is none */
+  int first_bus_mux_conflict_iter_;
 
   /* Index of the bus-based mux an edge belongs to and the input set of the
    * edge; -1 for an edge which is not part of a bus-based mux */
