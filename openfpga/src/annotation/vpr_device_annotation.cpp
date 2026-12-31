@@ -329,6 +329,15 @@ t_pb_graph_pin* VprDeviceAnnotation::physical_pb_graph_pin(
   return physical_pb_graph_pins_.at(pb_graph_pin);
 }
 
+t_pb_graph_pin* VprDeviceAnnotation::annotated_physical_pb_graph_pin(
+  const t_pb_graph_pin* pb_graph_pin) const {
+  auto it = annotated_physical_pb_graph_pins_.find(pb_graph_pin);
+  if (it == annotated_physical_pb_graph_pins_.end()) {
+    return nullptr;
+  }
+  return it->second;
+}
+
 CircuitModelId VprDeviceAnnotation::rr_switch_circuit_model(
   const RRSwitchId& rr_switch) const {
   /* Ensure that the rr_switch is in the list */
@@ -756,6 +765,15 @@ void VprDeviceAnnotation::add_physical_pb_graph_pin(
     physical_pb_pin_offsets_[operating_pb_graph_pin->port]
                             [physical_pb_graph_pin->port] = 0;
   }
+}
+
+void VprDeviceAnnotation::add_annotated_physical_pb_graph_pin(
+  const t_pb_graph_pin* operating_pb_graph_pin,
+  t_pb_graph_pin* physical_pb_graph_pin) {
+  /* An operating pin has a single physical pin */
+  auto result = annotated_physical_pb_graph_pins_.insert(
+    {operating_pb_graph_pin, physical_pb_graph_pin});
+  VTR_ASSERT(true == result.second);
 }
 
 void VprDeviceAnnotation::add_rr_switch_circuit_model(

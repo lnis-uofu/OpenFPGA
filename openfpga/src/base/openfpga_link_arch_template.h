@@ -7,6 +7,7 @@
 #include "annotate_bitstream_setting.h"
 #include "annotate_clustering.h"
 #include "annotate_pb_graph.h"
+#include "annotate_pb_port_annotation.h"
 #include "annotate_pb_types.h"
 #include "annotate_physical_tiles.h"
 #include "annotate_placement.h"
@@ -89,6 +90,16 @@ int link_arch_template(T& openfpga_ctx, const Command& cmd,
   annotate_pb_graph(g_vpr_ctx.device(),
                     openfpga_ctx.mutable_vpr_device_annotation(),
                     cmd_context.option_enable(cmd, opt_verbose));
+
+  /* Bind pins of non-primitive pb_types in operating modes to physical pins.
+   * This requires the physical modes annotated above */
+  status = annotate_pb_port_annotations(
+    g_vpr_ctx.device(), openfpga_ctx.arch().pb_port_annotations,
+    openfpga_ctx.mutable_vpr_device_annotation(),
+    cmd_context.option_enable(cmd, opt_verbose));
+  if (status != CMD_EXEC_SUCCESS) {
+    return CMD_EXEC_FATAL_ERROR;
+  }
 
   /* Annotate routing architecture to circuit library */
   annotate_rr_graph_circuit_models(g_vpr_ctx.device(), openfpga_ctx.arch(),
