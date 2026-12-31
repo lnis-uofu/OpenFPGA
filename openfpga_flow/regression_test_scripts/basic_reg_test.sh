@@ -367,6 +367,7 @@ run-task basic_tests/no_time_stamp/no_cout_in_gsb $@
 run-task basic_tests/no_time_stamp/dump_waveform $@
 echo -e "Testing bus-based mux shared config bit via golden bitstream distribution";
 run-task basic_tests/no_time_stamp/frac_dsp_busmux $@
+run-task basic_tests/no_time_stamp/repack_annotated_pins $@
 run-task basic_tests/no_time_stamp/perimeter_cb $@
 
 echo -e "Testing report reference to file";

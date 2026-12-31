@@ -1,0 +1,30 @@
+# Run VPR
+vpr ${VPR_ARCH_FILE} ${VPR_TESTBENCH_BLIF} --clock_modeling ideal --device ${OPENFPGA_VPR_DEVICE_LAYOUT} --route_chan_width ${OPENFPGA_VPR_ROUTE_CHAN_WIDTH}
+
+# Read OpenFPGA architecture definition
+read_openfpga_arch -f ${OPENFPGA_ARCH_FILE}
+
+# Read OpenFPGA simulation settings
+read_openfpga_simulation_setting -f ${OPENFPGA_SIM_SETTING_FILE}
+
+# Annotate the OpenFPGA architecture to VPR data base
+link_openfpga_arch --sort_gsb_chan_node_in_edges
+
+# Check and correct any naming conflicts in the BLIF netlist
+check_netlist_naming_conflict --fix --report ./netlist_renaming.xml
+
+# Apply fix-up to Look-Up Table truth tables based on packing results
+lut_truth_table_fixup
+
+# Build the module graph
+build_fabric --compress_routing
+
+# Repack the netlist to physical pbs, through the pins given by <pb_port_annotations>
+repack #--verbose
+
+# Write the bitstream to a golden file. A route which does not go through the
+# annotated pins is legal, so only the multiplexer selections show it
+build_architecture_bitstream --write_file ${OPENFPGA_OUTPUT_DIR}/fabric_independent_bitstream.xml.gz --no_time_stamp
+
+# Finish and exit OpenFPGA
+exit
